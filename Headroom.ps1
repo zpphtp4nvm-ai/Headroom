@@ -6929,7 +6929,7 @@ Add-Tweak -Id 'nav-gallery' -Cat $cExplorer -Inv -Def 'On' -Preset -Explorer -Na
 
 $cdm = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
 Add-Tweak -Id 'suggestions' -Cat $cLook -Inv -Def 'On' -Preset -Name 'Tips and suggestions from Windows' `
-    -Desc 'On: Windows shows tips and suggestions on the lock screen, in Start and in Settings, the welcome experience after updates, ways to finish setting up the PC, account notifications in Start and Settings, Phone Link suggestions, "Suggested" pop-ups and Windows Backup reminders (the Windows default). Off: the switches for all of those are off, the same as in Settings (Personalization > Lock screen and Start, System > Notifications, Privacy and security > General, Bluetooth & devices > Mobile devices), and so is "Show sync provider notifications" in File Explorer''s options. Off also sets the content-delivery values that have no switch in Settings to 0, so Windows does not install sponsored and suggested apps by itself or deliver promoted content (pre-installed, OEM and silently installed apps, the soft-landing tips, subscribed content, and the Start and timeline suggestions of older builds), and sets the "Allow Online Tips" Group Policy to off (AllowOnlineTips = 0), so the Settings app does not fetch online tips. On Enterprise and Education the consumer-features and "Do not show Windows tips" policies are set too; other editions ignore them, so they are left out there. Switching it back on, and Reset all, put all of that back as Windows has it. The Spotlight policy that earlier builds wrote is removed, and the content delivery switch they set to 0 (ContentDeliveryAllowed) is set back to 1, because both also turned off Windows Spotlight pictures.' `
+    -Desc 'On: Windows shows tips and suggestions on the lock screen, in Start and in Settings, the welcome experience after updates, ways to finish setting up the PC, account notifications in Start and Settings, Phone Link suggestions, "Suggested" pop-ups and Windows Backup reminders (the Windows default). Off: the switches for all of those are off, the same as in Settings (Personalization > Lock screen and Start, System > Notifications, Privacy and security > General, Bluetooth & devices > Mobile devices), and so is "Show sync provider notifications" in File Explorer''s options. Off also sets the content-delivery values that have no switch in Settings to 0, so Windows does not install sponsored and suggested apps by itself or deliver promoted content (content delivery, pre-installed, OEM and silently installed apps, the soft-landing tips, subscribed content, and the Start and timeline suggestions of older builds), and sets the "Allow Online Tips" Group Policy to off (AllowOnlineTips = 0), so the Settings app does not fetch online tips. On Enterprise and Education the consumer-features and "Do not show Windows tips" policies are set too; other editions ignore them, so they are left out there. Switching it back on, and Reset all, put all of that back as Windows has it. Because the content delivery switch is off (ContentDeliveryAllowed = 0), Windows Spotlight pictures on the lock screen stop too: choose Picture or Slideshow under Personalization > Lock screen. The Spotlight policy that earlier builds wrote is removed.' `
     -Parts @(
         pReg $cdm 'SubscribedContent-310093Enabled' 0 1
         pReg $cdm 'SubscribedContent-338387Enabled' 0 1
@@ -6950,10 +6950,10 @@ Add-Tweak -Id 'suggestions' -Cat $cLook -Inv -Def 'On' -Preset -Name 'Tips and s
         pRegOld 'HKCU:\Software\Policies\Microsoft\Windows\CloudContent' 'DisableWindowsSpotlightFeatures' 1
         # (build 126: was the "reg-suggestions" box, "Disable in registry")
         pLock (pEd 'Ent' (pReg "$pol\CloudContent" 'DisableWindowsConsumerFeatures' 1))
-        # build 128: ContentDeliveryAllowed = 0 (written by earlier builds) also switches Windows Spotlight pictures off (Winaero:
-        # "ContentDeliveryAllowed = 0 will disable Spotlight"), which this setting says it does not do; the values below already stop the
-        # promoted content. Where an earlier build left 0 it is put back to 1, the Windows default
-        pRegOld $cdm 'ContentDeliveryAllowed' 0 1
+        # ContentDeliveryAllowed = 0 also stops Windows Spotlight pictures (Winaero: "ContentDeliveryAllowed = 0 will disable Spotlight");
+        # the description says so. (Build 128 first turned it into an old value that was set back to 1; Tyler: "Why does tips and
+        # suggestions keep wanting to be set to 1 for content delivery allowed when I have it off?", so it is a value of the card again.)
+        pLock (pReg $cdm 'ContentDeliveryAllowed' 0 1)
         pLock (pReg $cdm 'OemPreInstalledAppsEnabled' 0 1)
         pLock (pReg $cdm 'PreInstalledAppsEnabled' 0 1)
         pLock (pReg $cdm 'PreInstalledAppsEverEnabled' 0 1)
@@ -11138,7 +11138,7 @@ function Ui-InitTheme {
         PrimaryHot = (Rgb 35 133 255)    # the main button under the pointer
         PrimaryDown = (Rgb 0 94 210)     # the main button while it is pressed
         Good      = (Rgb 76 175 80)      # green (#4caf50)
-        BadgeText = (Rgb 22 24 22)       # the words and icon on a filled green or orange risk badge (build 126)
+        BadgeText = (Rgb 255 255 255)    # the words and icon on a filled risk badge: white on green, orange and red (build 128; was near-black on green and orange)
         GoodSoft  = (Rgb 51 71 54)
         Warn      = (Rgb 255 167 38)
         WarnSoft  = (Rgb 87 69 46)
@@ -12693,7 +12693,7 @@ function Ui-PaintRow {
     # the bottom line: the risk badge (filled, with its icon) and View Description at the left; the switch and </> at the right
     $rk = [string]$e.RiskKey
     $rf = $Th[$rk]; if (-not $on -or -not $rf) { $rf = $Th.Raised }
-    $rt = $Th.BadgeText; if ($rk -eq 'Bad') { $rt = $Th.KnobOn }
+    $rt = $Th.BadgeText
     if (-not $on) { $rt = $Th.Dim }
     $ricon = 'shieldok'; if ($rk -ne 'Good') { $ricon = 'warn' }
     Ui-FillRound $g $rf ($x + $o.RiskX) ($y + $o.RiskY) $o.RiskW $o.RiskH $M.BadgeR
