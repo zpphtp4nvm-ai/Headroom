@@ -4824,10 +4824,11 @@ function Custom-DxGlobal-Revert {
 
 # ------------------------------- Game Mode -----
 # Windows Game Mode (Settings > Gaming > Game Mode) is a switch of the current account: HKCU\Software\Microsoft\GameBar, AutoGameModeEnabled
-# (1 on, 0 off). Windows has it on by default and a clean Windows has no entry for it, so a missing entry is On. Guides for turning it off
-# also set AllowAutoGameMode, an older value of the same key, so both are read and Game Mode counts as on unless one of them is 0.
+# (1 on, 0 off). Windows has it on by default and a clean Windows has no entry for it, so a missing entry is On. Microsoft's Windows 11
+# settings reference lists only AutoGameModeEnabled for this switch. (Build 128, Tyler: "no windows 10 values should ever be used": the
+# older AllowAutoGameMode is no longer read or written; the 0 that earlier builds wrote is removed by the card's pRegOld part.)
 $script:GmPath = 'HKCU:\Software\Microsoft\GameBar'
-$script:GmNames = @('AutoGameModeEnabled', 'AllowAutoGameMode')
+$script:GmNames = @('AutoGameModeEnabled')
 function Gm-Read {
     $r = @{}
     foreach ($n in $script:GmNames) { $r[$n] = Reg-Read $script:GmPath $n }
@@ -4862,13 +4863,11 @@ function Custom-GameMode-Snapshot {
 function Custom-GameMode-Apply {
     param($p, $mine)
     [void](Reg-Write $script:GmPath 'AutoGameModeEnabled' 1 'DWord')
-    # the older value is only changed where it exists (it is not created from nothing)
-    if ((Reg-Read $script:GmPath 'AllowAutoGameMode').Exists) { [void](Reg-Write $script:GmPath 'AllowAutoGameMode' 1 'DWord') }
 }
 function Custom-GameMode-Revert {
     param($p, $mine)
-    # Windows' default is Game Mode on, so removing the entries would leave this setting reading as on: switching it off needs an explicit 0
-    foreach ($n in $script:GmNames) { [void](Reg-Write $script:GmPath $n 0 'DWord') }
+    # Windows' default is Game Mode on, so removing the entry would leave this setting reading as on: switching it off needs an explicit 0
+    [void](Reg-Write $script:GmPath 'AutoGameModeEnabled' 0 'DWord')
 }
 
 # ------------------------------- Automatic color management -----
@@ -5929,10 +5928,14 @@ Add-Tweak -Id 'find-my-device' -Cat $cPriv -Inv -Def 'Depends on the PC' -Name '
     )
 
 Add-Tweak -Id 'bgapps' -Cat $cPriv -Inv -Def 'On' -Preset -Risk 'note' -Name 'Store apps running in the background' -NotRec 'Reported to stop programs from showing up in Start search.' `
-    -Desc 'On: Microsoft Store (UWP) apps can run and fetch data while you are not using them. Off: they stop running and fetching data in the background. Normal desktop programs such as Steam, Discord and browsers are not affected.' `
+    -Desc 'On: Microsoft Store (UWP) apps can run and fetch data while you are not using them. Off: they stop running and fetching data in the background. Normal desktop programs such as Steam, Discord and browsers are not affected. Windows 11 Settings has no switch for all apps at once (only one per app, under Apps > Installed apps > the app > Advanced options), so Off sets the "Let Windows apps run in the background" Group Policy to Force Deny (LetAppsRunInBackground = 2); switching it back on, and Reset all, remove it again. The Windows 10 "Let apps run in the background" value (GlobalUserDisabled = 1) that earlier builds set is removed where it is still 1: Windows 11 has no switch for it.' `
     -Parts @(
-        pReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' 'GlobalUserDisabled' 1 0
         pReg "$pol\AppPrivacy" 'LetAppsRunInBackground' 2
+        # build 128 (Tyler: "no windows 10 values should ever be used"): GlobalUserDisabled is Windows 10's global switch, which Windows 11 Settings
+        # does not have (winhelponline: "In Windows 10, this setting was called 'Let apps run in the background.' But such an option doesn't
+        # exist in Windows 11."). Windows 11 still reads it (it also stops Spotlight backgrounds), and with no switch left to undo it the 1 that
+        # earlier builds wrote is removed, so it is not left behind
+        pRegOld 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' 'GlobalUserDisabled' 1 $null 'DWord' 'the Windows 10 "Let apps run in the background" switch, which earlier Headroom builds set; Windows 11 has no switch for it'
     )
 
 Add-Tweak -Id 'clipboard-history' -Cat $cPriv -Inv -Def 'Off' -Preset -Name 'Clipboard history (Win+V)' `
@@ -6209,7 +6212,7 @@ try { Add-StartupTweaks } catch { }
 
 # ---------------------------------------------------------------- Gaming ------
 Add-Tweak -Id 'gamedvr' -Cat $cGame -Inv -Def 'Off' -Preset -Name '"Record what happened"' `
-    -Desc 'On: Game Bar records the last moments of your games in the background, so you can save a clip of what just happened. Off: it does not, which can save frames. This is the "Record what happened" switch in Settings > Gaming > Captures, and it works the same way. Windows ships it off, and a PC where it was never switched on shows as off here too; Reset all leaves it off. "Allow your controller to open Game Bar" is its own setting, Off also sets the "Enables or disables Windows Game Recording and Broadcasting" Group Policy to off (AllowGameDVR = 0), so Game Bar cannot record or broadcast your games, sets GameDVR_Enabled and AppCaptureEnabled to 0 (the capture switches of older Windows versions), hides the Game Bar start-up tip and turns off Game Bar''s presence writer, a background helper that tells Game Bar which game is running (Windows protects that value on some builds; there it is left as it is). Where the switch is off but those are not written yet, the card shows off and Apply all writes them. Switching it back on, and Reset all, put all of that back as Windows has it. Windows Game Mode is not affected.' `
+    -Desc 'On: Game Bar records the last moments of your games in the background, so you can save a clip of what just happened. Off: it does not, which can save frames. This is the "Record what happened" switch in Settings > Gaming > Captures, and it works the same way. Windows ships it off, and a PC where it was never switched on shows as off here too; Reset all leaves it off. "Allow your controller to open Game Bar" is its own setting, Off also sets the "Enables or disables Windows Game Recording and Broadcasting" Group Policy to off (AllowGameDVR = 0), so Game Bar cannot record or broadcast your games, sets GameDVR_Enabled and AppCaptureEnabled to 0 (two more capture switches that Game Bar on Windows 11 still reads), hides the Game Bar start-up tip and turns off Game Bar''s presence writer, a background helper that tells Game Bar which game is running (Windows protects that value on some builds; there it is left as it is). Where the switch is off but those are not written yet, the card shows off and Apply all writes them. Switching it back on, and Reset all, put all of that back as Windows has it. Windows Game Mode is not affected.' `
     -Parts @(
         # "Record what happened" in Settings > Gaming > Captures (Windows ships it off: no value is off)
         pBack 1 (pReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR' 'HistoricalCaptureEnabled' 0) -NoneApplied
@@ -6395,9 +6398,10 @@ Add-Tweak -Id 'vrr-games' -Cat $cDisplay -Name 'Variable refresh rate (DirectX 1
     )
 
 Add-Tweak -Id 'game-mode' -Cat $cDisplay -Def 'On' -Preset -Name 'Game Mode' `
-    -Desc 'On: Windows Game Mode (Settings > Gaming > Game Mode) is on, as Windows has it by default. Microsoft describes Game Mode as giving a game priority for the processor and graphics card and holding back some background work, such as driver installs by Windows Update, while it runs. How much that changes depends on the game and the PC, and it is not a speed-up by itself. Off: Game Mode is turned off (an explicit 0 is written). It is a setting of your Windows account (stored under HKEY_CURRENT_USER), so it applies to the account you run this app from. A missing entry is shown as on, because that is what Windows does when nothing has been changed. Windows also keeps an older value, AllowAutoGameMode, in the same key: it is read too (Game Mode counts as on only when neither value is 0), and this setting writes it only where it already exists.' `
+    -Desc 'On: Windows Game Mode (Settings > Gaming > Game Mode) is on, as Windows has it by default. Microsoft describes Game Mode as giving a game priority for the processor and graphics card and holding back some background work, such as driver installs by Windows Update, while it runs. How much that changes depends on the game and the PC, and it is not a speed-up by itself. Off: Game Mode is turned off (an explicit 0 is written). It is a setting of your Windows account (stored under HKEY_CURRENT_USER), so it applies to the account you run this app from. A missing entry is shown as on, because that is what Windows does when nothing has been changed. The older AllowAutoGameMode value in the same key is not used on Windows 11: the 0 that earlier builds wrote there when Game Mode was switched off is removed.' `
     -Parts @(
-        pCustom 'GameMode' 'sets AutoGameModeEnabled = 1 in HKCU\Software\Microsoft\GameBar (and AllowAutoGameMode = 1 there when that older value exists); a missing entry already counts as on    (undo: both are set to 0, which is Game Mode off)'
+        pCustom 'GameMode' 'sets AutoGameModeEnabled = 1 in HKCU\Software\Microsoft\GameBar; a missing entry already counts as on    (undo: it is set to 0, which is Game Mode off)'
+        pRegOld 'HKCU:\Software\Microsoft\GameBar' 'AllowAutoGameMode' 0 $null 'DWord' 'an older Game Mode value that earlier Headroom builds set; Windows 11 does not use it'
     )
 
 Add-Tweak -Id 'auto-color' -Cat $cDisplay -Reboot -Name 'Automatically manage color for apps' `
@@ -6619,7 +6623,7 @@ Add-Tweak -Id 'svchost-merge' -Cat $cSvc -Inv -Def 'On' -Preset -Reboot -Risk 'n
 # Every setting that only changes services is on this page, so they are all in one place. The last eight are untested ideas from
 # other debloat scripts (-Untested): "Apply all" and "Turn all on" leave them out, and each one is its own card so it can be switched alone.
 Add-Tweak -Id 'syncsvc' -Cat $cSvc -Inv -Def 'On' -Risk 'note' -Name 'Contacts, mail and calendar sync services' `
-    -Desc 'On: the per-user background services behind the Mail, Calendar and People apps and Phone Link are enabled. Off: they are disabled. Leave this on if you use those apps.' `
+    -Desc 'On: the per-user background services that sync contacts, mail and calendar for the Mail and Calendar apps and Phone Link are enabled. Off: they are disabled. Leave this on if you use those apps.' `
     -Parts @(
         pSvc 'OneSyncSvc' 'Disabled' 'AutomaticDelayed'
         pSvc 'CDPUserSvc' 'Disabled' 'Automatic'
@@ -7099,7 +7103,7 @@ Add-Tweak -Id 'nav-gallery' -Cat $cExplorer -Inv -Def 'On' -Preset -Explorer -Na
 
 $cdm = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
 Add-Tweak -Id 'suggestions' -Cat $cLook -Inv -Def 'On' -Preset -Name 'Tips and suggestions from Windows' `
-    -Desc 'On: Windows shows tips and suggestions on the lock screen, in Start and in Settings, the welcome experience after updates, ways to finish setting up the PC, account notifications in Start and Settings, Phone Link suggestions, "Suggested" pop-ups and Windows Backup reminders (the Windows default). Off: the switches for all of those are off, the same as in Settings (Personalization > Lock screen and Start, System > Notifications, Privacy and security > General, Bluetooth & devices > Mobile devices), and so is "Show sync provider notifications" in File Explorer''s options. Off also sets the content-delivery values that have no switch in Settings to 0, so Windows does not install sponsored and suggested apps by itself or deliver promoted content (content delivery, pre-installed, OEM and silently installed apps, the soft-landing tips, subscribed content, and the Start and timeline suggestions of older builds), and sets the "Allow Online Tips" Group Policy to off (AllowOnlineTips = 0), so the Settings app does not fetch online tips. On Enterprise and Education the consumer-features and "Do not show Windows tips" policies are set too; other editions ignore them, so they are left out there. Switching it back on, and Reset all, put all of that back as Windows has it. Because the content delivery switch is off (ContentDeliveryAllowed = 0), Windows Spotlight pictures on the lock screen stop too: choose Picture or Slideshow under Personalization > Lock screen. The Spotlight policy that earlier builds wrote is removed.' `
+    -Desc 'On: Windows shows tips and suggestions on the lock screen, in Start and in Settings, the welcome experience after updates, ways to finish setting up the PC, account notifications in Start and Settings, Phone Link suggestions, "Suggested" pop-ups and Windows Backup reminders (the Windows default). Off: the switches for all of those are off, the same as in Settings (Personalization > Lock screen and Start, System > Notifications, Privacy and security > General, Bluetooth & devices > Mobile devices), and so is "Show sync provider notifications" in File Explorer''s options. Off also sets the content-delivery values that have no switch in Settings to 0, so Windows does not install sponsored and suggested apps by itself or deliver promoted content (content delivery, pre-installed, OEM and silently installed apps, the soft-landing tips and subscribed content), and sets the "Allow Online Tips" Group Policy to off (AllowOnlineTips = 0), so the Settings app does not fetch online tips. On Enterprise and Education the consumer-features and "Do not show Windows tips" policies are set too; other editions ignore them, so they are left out there. Switching it back on, and Reset all, put all of that back as Windows has it. Because the content delivery switch is off (ContentDeliveryAllowed = 0), Windows Spotlight pictures on the lock screen stop too: choose Picture or Slideshow under Personalization > Lock screen. The Spotlight policy that earlier builds wrote is removed, and so are the three Windows 10 values for Start and Timeline suggestions that earlier builds set to 0 (SystemPaneSuggestionsEnabled, SubscribedContent-338388Enabled and SubscribedContent-353698Enabled), where they still are 0: Windows 11 does not use them.' `
     -Parts @(
         pReg $cdm 'SubscribedContent-310093Enabled' 0 1
         pReg $cdm 'SubscribedContent-338387Enabled' 0 1
@@ -7128,11 +7132,14 @@ Add-Tweak -Id 'suggestions' -Cat $cLook -Inv -Def 'On' -Preset -Name 'Tips and s
         pLock (pReg $cdm 'PreInstalledAppsEnabled' 0 1)
         pLock (pReg $cdm 'PreInstalledAppsEverEnabled' 0 1)
         pLock (pReg $cdm 'SilentInstalledAppsEnabled' 0 1)
-        pLock (pReg $cdm 'SystemPaneSuggestionsEnabled' 0 1)
         pLock (pReg $cdm 'SoftLandingEnabled' 0 1)
         pLock (pReg $cdm 'SubscribedContentEnabled' 0 1)
-        pLock (pReg $cdm 'SubscribedContent-338388Enabled' 0 1)
-        pLock (pReg $cdm 'SubscribedContent-353698Enabled' 0 1)
+        # build 128 (Tyler: "no windows 10 values should ever be used"): the Windows 10 Start suggestions (SystemPaneSuggestionsEnabled,
+        # SubscribedContent-338388Enabled) and Timeline suggestions (SubscribedContent-353698Enabled) are no longer set; the 0 that earlier
+        # builds wrote is removed so it is not left behind
+        pRegOld $cdm 'SystemPaneSuggestionsEnabled' 0 $null 'DWord' 'a Windows 10 value for Start suggestions that earlier Headroom builds set; Windows 11 does not use it'
+        pRegOld $cdm 'SubscribedContent-338388Enabled' 0 $null 'DWord' 'a Windows 10 value for Start suggestions that earlier Headroom builds set; Windows 11 does not use it'
+        pRegOld $cdm 'SubscribedContent-353698Enabled' 0 $null 'DWord' 'a Windows 10 value for Timeline suggestions that earlier Headroom builds set; Windows 11 does not use it'
         # (build 126: was the "reg-tips" box, "Disable in registry")
         pLock (pReg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' 'AllowOnlineTips' 0)
         pLock (pEd 'Ent' (pReg "$pol\CloudContent" 'DisableSoftLanding' 1))
@@ -7141,7 +7148,7 @@ Add-Tweak -Id 'suggestions' -Cat $cLook -Inv -Def 'On' -Preset -Name 'Tips and s
 $wsch = "$pol\Windows Search"
 $ssm  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\SearchSettings'
 Add-Tweak -Id 'search-web' -Cat $cLook -Inv -Def 'On' -Preset -Name 'Search history, highlights, cloud search' `
-    -Desc 'On: Start search uses search highlights, the search history on this device, cloud search in your Microsoft and work accounts, and web and Microsoft Store suggestions (the Windows default). Off: those switches under Settings > Privacy & security > Search permissions are off, the same as in Settings: search highlights, search history on this device, cloud content search for both kinds of account, and both "Show suggested search results" switches (Web searches and Microsoft Store). Off also turns off, by Group Policy, Bing web results and search box suggestions in Start, cloud search of your Microsoft and work accounts (the "Cloud content search" switches in Settings then show as managed by your organization), location use and Cortana in search, and on Enterprise and Education connected web search; BingSearchEnabled, an older value with no switch in Windows 11 Settings, is set to 0 too. Switching it back on, and Reset all, put all of that back as Windows has it.' `
+    -Desc 'On: Start search uses search highlights, the search history on this device, cloud search in your Microsoft and work accounts, and web and Microsoft Store suggestions (the Windows default). Off: those switches under Settings > Privacy & security > Search permissions are off, the same as in Settings: search highlights, search history on this device, cloud content search for both kinds of account, and both "Show suggested search results" switches (Web searches and Microsoft Store). Off also turns off, by Group Policy, Bing web results and search box suggestions in Start, cloud search of your Microsoft and work accounts (the "Cloud content search" switches in Settings then show as managed by your organization), location use in search and, on Enterprise and Education, connected web search. Switching it back on, and Reset all, put all of that back as Windows has it. Two values that earlier builds set are removed where they still have that value: BingSearchEnabled = 0 (a Windows 10 switch that Windows 11 Settings does not have; the search box suggestions policy above does that job) and the Cortana policy AllowCortana = 0 (Cortana has been retired).' `
     -Parts @(
         pReg $ssm 'IsDeviceSearchHistoryEnabled' 0 1
         pReg $ssm 'IsMSACloudSearchEnabled' 0 1
@@ -7150,13 +7157,15 @@ Add-Tweak -Id 'search-web' -Cat $cLook -Inv -Def 'On' -Preset -Name 'Search hist
         pReg $ssm 'IsWebSuggestionsEnabled' 0 1
         pReg $ssm 'IsStoreSuggestionsEnabled' 0 1
         # (build 126: was the "reg-search" box, "Disable in registry")
-        pLock (pReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' 'BingSearchEnabled' 0 1)
         pLock (pReg 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' 'DisableSearchBoxSuggestions' 1)
         pLock (pEd 'Ent' (pReg $wsch 'ConnectedSearchUseWeb' 0))
         pLock (pReg $wsch 'AllowSearchToUseLocation' 0)
         pLock (pReg $wsch 'DisableWebSearch' 1)
-        pLock (pReg $wsch 'AllowCortana' 0)
         pLock (pReg $wsch 'AllowCloudSearch' 0)
+        # build 128 (Tyler: "no windows 10 values should ever be used"): BingSearchEnabled (Windows 10's web results switch) and the Cortana
+        # policy are no longer set; the 0 that earlier builds wrote is removed so it is not left behind
+        pRegOld 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' 'BingSearchEnabled' 0 $null 'DWord' 'a Windows 10 switch for web results that earlier Headroom builds set; Windows 11 uses the search box suggestions policy instead'
+        pRegOld $wsch 'AllowCortana' 0 $null 'DWord' 'the Cortana policy, which earlier Headroom builds set; Cortana has been retired'
     )
 
 Add-Tweak -Id 'snap-suggestions' -Cat $cLook -Inv -Def 'On' -Explorer -Name 'Snap suggestions and layouts flyout' `
@@ -7336,10 +7345,10 @@ Add-Tweak -Id 'apps-news' -Cat $cApps -Inv -Def 'On' -OneWay -Name 'News, Weathe
         pAppx 'Microsoft.BingNews', 'Microsoft.BingWeather', 'Microsoft.BingSearch', 'Microsoft.WindowsMaps'
     )
 
-Add-Tweak -Id 'apps-mail' -Cat $cApps -Inv -Def 'On' -OneWay -Name 'Mail, Calendar, Outlook, People and Teams' `
-    -Desc 'On: the Mail and Calendar app, the new Outlook, People, and the Teams chat apps are installed. Off: they are removed. They cannot be switched back on from here; install them again from the Microsoft Store.' `
+Add-Tweak -Id 'apps-mail' -Cat $cApps -Inv -Def 'On' -OneWay -Name 'Mail, Calendar, Outlook and Teams' `
+    -Desc 'On: the Mail and Calendar app, the new Outlook and the Teams chat apps are installed. Off: they are removed. They cannot be switched back on from here; install them again from the Microsoft Store.' `
     -Parts @(
-        pAppx 'microsoft.windowscommunicationsapps', 'Microsoft.OutlookForWindows', 'Microsoft.People', 'MSTeams', 'MicrosoftTeams'
+        pAppx 'microsoft.windowscommunicationsapps', 'Microsoft.OutlookForWindows', 'MSTeams', 'MicrosoftTeams'
     )
 
 Add-Tweak -Id 'apps-phone' -Cat $cApps -Inv -Def 'On' -OneWay -Name 'Phone Link and Cross Device' `
@@ -7354,19 +7363,18 @@ Add-Tweak -Id 'apps-media' -Cat $cApps -Inv -Def 'On' -OneWay -Risk 'note' -Name
         pAppx 'Microsoft.ZuneMusic', 'Microsoft.ZuneVideo'
     )
 
-Add-Tweak -Id 'apps-notes' -Cat $cApps -Inv -Def 'On' -OneWay -Name 'Sticky Notes, To Do, OneNote and more' `
-    -Desc 'On: the Sticky Notes, Microsoft To Do, OneNote, Whiteboard and Power Automate apps are installed. Off: they are removed. They cannot be switched back on from here; install them again from the Microsoft Store.' `
+Add-Tweak -Id 'apps-notes' -Cat $cApps -Inv -Def 'On' -OneWay -Name 'Sticky Notes, To Do, Whiteboard and more' `
+    -Desc 'On: the Sticky Notes, Microsoft To Do, Whiteboard and Power Automate apps are installed. Off: they are removed. They cannot be switched back on from here; install them again from the Microsoft Store.' `
     -Parts @(
-        pAppx 'Microsoft.MicrosoftStickyNotes', 'Microsoft.Todos', 'Microsoft.Office.OneNote', 'Microsoft.Whiteboard', 'Microsoft.PowerAutomateDesktop'
+        pAppx 'Microsoft.MicrosoftStickyNotes', 'Microsoft.Todos', 'Microsoft.Whiteboard', 'Microsoft.PowerAutomateDesktop'
     )
 
 Add-Tweak -Id 'apps-extras' -Cat $cApps -Inv -Def 'On' -OneWay -Name 'Extra Microsoft apps (Tips, Clipchamp)' `
-    -Desc 'On: the extra apps that come with Windows are installed. These are Get Help, Tips, Feedback Hub, Dev Home, the Microsoft 365 hub, Solitaire Collection, Clipchamp, 3D Viewer, Mixed Reality Portal, Print 3D, Paint 3D, Skype, OneConnect and Microsoft Family. Off: they are removed. They cannot be switched back on from here; install them again from the Microsoft Store.' `
+    -Desc 'On: the extra apps that come with Windows are installed. These are Get Help, Tips, Feedback Hub, Dev Home, the Microsoft 365 hub, Solitaire Collection, Clipchamp and Microsoft Family. Off: they are removed. They cannot be switched back on from here; install them again from the Microsoft Store.' `
     -Parts @(
         pAppx 'Microsoft.GetHelp', 'Microsoft.Getstarted', 'Microsoft.WindowsFeedbackHub', 'Microsoft.Windows.DevHome',
               'Microsoft.MicrosoftOfficeHub', 'Microsoft.MicrosoftSolitaireCollection', 'Clipchamp.Clipchamp',
-              'Microsoft.Microsoft3DViewer', 'Microsoft.MixedReality.Portal', 'Microsoft.Print3D', 'Microsoft.MSPaint',
-              'Microsoft.SkypeApp', 'Microsoft.OneConnect', 'MicrosoftCorporationII.MicrosoftFamily'
+              'MicrosoftCorporationII.MicrosoftFamily'
     )
 
 Add-Tweak -Id 'apps-widgets' -Cat $cApps -Inv -Def 'On' -OneWay -Name 'Widgets (Windows Web Experience Pack)' `
@@ -7397,7 +7405,7 @@ Add-Tweak -Id 'apps-gamebar' -Cat $cApps -Inv -Def 'On' -OneWay -Risk 'note' -Na
 Add-Tweak -Id 'apps-xbox' -Cat $cApps -Inv -Def 'On' -OneWay -Risk 'note' -Name 'Xbox app and Xbox sign-in' `
     -Desc 'On: the Xbox app, Xbox Identity Provider and the Xbox sign-in dialog package are installed. Off: they are removed, which breaks Game Pass, the Xbox app and Microsoft Store games. Game Bar is a separate setting above this one. They cannot be switched back on from here; install them again from the Microsoft Store.' `
     -Parts @(
-        pAppx 'Microsoft.GamingApp', 'Microsoft.XboxIdentityProvider', 'Microsoft.Xbox.TCUI', 'Microsoft.XboxApp'
+        pAppx 'Microsoft.GamingApp', 'Microsoft.XboxIdentityProvider', 'Microsoft.Xbox.TCUI'
     )
 
 Add-Tweak -Id 'apps-store' -Cat $cApps -Inv -Def 'On' -OneWay -Risk 'note' -Name 'Microsoft Store app' `
@@ -7425,7 +7433,7 @@ Add-Tweak -Id 'apps-camera' -Cat $cApps -Inv -Def 'On' -OneWay -Name 'Camera app
     )
 
 Add-Tweak -Id 'apps-paint' -Cat $cApps -Inv -Def 'On' -OneWay -Name 'Paint app' `
-    -Desc 'On: the Paint app (Microsoft.Paint) is installed. Off: it is removed for all users. Paint 3D is a different app and is removed by "Extra Microsoft apps (Tips, Clipchamp)". If Paint is not on this PC the setting reads as off and nothing happens. It cannot be switched back on from here; install it again from the Microsoft Store.' `
+    -Desc 'On: the Paint app (Microsoft.Paint) is installed. Off: it is removed for all users. If Paint is not on this PC the setting reads as off and nothing happens. It cannot be switched back on from here; install it again from the Microsoft Store.' `
     -Parts @(
         pAppx 'Microsoft.Paint'
     )
@@ -10680,7 +10688,7 @@ Add-GQ -Id 'settingsync' -Group 'Accounts and cloud' `
     -Help 'No blocks settings sync and disables its two background tasks. Your files and apps are not affected.' `
     -No @('settingsync')
 Add-GQ -Id 'mail' -Group 'Accounts and cloud' `
-    -Q 'Do you use the Mail, Calendar, People, Outlook (new) or Teams (chat) apps that come with Windows?' `
+    -Q 'Do you use the Mail, Calendar, Outlook (new) or Teams (chat) apps that come with Windows?' `
     -Help 'No removes those apps and switches off the background services behind them. Yes or Not sure keeps them. Outlook and Teams that you installed yourself are not affected.' `
     -No @('apps-mail', 'syncsvc')
 Add-GQ -Id 'clip' -Group 'Accounts and cloud' `
@@ -10768,7 +10776,7 @@ Add-GQ -Id 'newsmedia' -Group 'Built-in apps' -Gate 'uninstall+' `
     -Help 'No removes those apps.' `
     -No @('apps-news', 'apps-media')
 Add-GQ -Id 'notesextras' -Group 'Built-in apps' -Gate 'uninstall+' `
-    -Q 'Do you use Sticky Notes, To Do, OneNote, Clipchamp, Tips or other Microsoft extras?' `
+    -Q 'Do you use Sticky Notes, To Do, Whiteboard, Clipchamp, Tips or other Microsoft extras?' `
     -Help 'No removes those apps and the other small Microsoft extras.' `
     -No @('apps-notes', 'apps-extras', 'apps-startexp')
 Add-GQ -Id 'promo' -Group 'Built-in apps' -Gate 'uninstall+' `
@@ -18126,8 +18134,8 @@ $script:AdvancedSummary = @(
         'File Explorer opens to This PC') }
     @{ H = 'Apps removed (cannot be put back from this app)'; L = @(
         'News, Weather, Maps, Bing Search',
-        'Mail, Calendar, Outlook, People, Teams, Phone Link',
-        'Media Player, Movies & TV, Sticky Notes, To Do, OneNote, Whiteboard',
+        'Mail, Calendar, Outlook, Teams, Phone Link',
+        'Media Player, Movies & TV, Sticky Notes, To Do, Whiteboard',
         'Power Automate, Help, Tips, Feedback Hub, Clipchamp, Solitaire and other extras',
         'Widgets, promo apps (LinkedIn, Disney+, Spotify, TikTok...), Dolby Access',
         'Game Bar app, Clock, Start Experiences, Camera, Paint, Sound Recorder') }
