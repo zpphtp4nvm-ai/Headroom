@@ -168,7 +168,7 @@ $script:MergedInto = @{
     'reg-genai' = 'remove-ai'; 'reg-voice' = 'remove-ai'
     # build 128 (Tyler: "consolidate all of our telemetry into one card called Remove Windows Telemetry and then for all of our AI put it
     # all into one card called Remove Windows AI"): the cards that became one. Every old id points straight at the new card (one hop).
-    'telemetry' = 'remove-telemetry'; 'telemetry-tasks' = 'remove-telemetry'; 'task-sqm' = 'remove-telemetry'; 'task-officetelemetry' = 'remove-telemetry'
+    'telemetry' = 'remove-telemetry'; 'telemetry-tasks' = 'remove-telemetry'; 'task-officetelemetry' = 'remove-telemetry'
     'task-dusm' = 'remove-telemetry'; 'telemetry-svc' = 'remove-telemetry'; 'svc-telemetry2' = 'remove-telemetry'; 'feedback' = 'remove-telemetry'
     'defender-core' = 'remove-telemetry'; 'defender-samples' = 'remove-telemetry'; 'ads' = 'remove-telemetry'; 'activity' = 'remove-telemetry'
     'inking' = 'remove-telemetry'; 'tracking' = 'remove-telemetry'; 'device-metadata' = 'remove-telemetry'
@@ -4323,7 +4323,7 @@ function Live-Animations {
     param([bool]$enable)
     if ($DryRun) { Say '  [dry] apply animation settings to the running session' 'DarkGray'; return }
     $v = 0; if ($enable) { $v = 1 }
-    $all = @{ Min = $v; Drag = $v; Font = 1; FontType = 2 }       # smooth font edges stay ON, using ClearType
+    $all = @{ Min = $v; Drag = $v; Font = $v; FontType = 2 }      # (build 128: font smoothing goes off with the rest, as best performance has it; back on it is ClearType)
     foreach ($a in $script:AnimFlags) { $all[[string]$a] = $v }
     Live-AnimationValues $all
     Say '  animation settings updated in the running session' 'DarkGray'
@@ -5738,6 +5738,7 @@ $cDisplay = $script:DisplayCat
 $cNothing = 'Placebo Tweaks - Not Recommended (may do nothing, no proven benefit - each one says why)'
 $cSec    = 'Security prompts (turning these off lowers protection)'
 $cSvc    = 'Services'
+$cTasks  = 'Scheduled tasks'      # (build 128) every card that only switches scheduled tasks
 $cLook   = 'Look and feel'
 $cExplorer = 'File Explorer'
 $cAi     = 'AI features'
@@ -5763,7 +5764,7 @@ $adv  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
 # PC: a service or scheduled task the PC does not have reads "not on this PC" and is skipped, and the Defender parts are left out where
 # Windows Security (Defender) is not there (pIf).
 Add-Tweak -Id 'remove-telemetry' -Cat $cPriv -Def 'Off' -Preset -Risk 'note' -Name 'Remove Windows Telemetry' `
-    -Desc 'Off (the Windows default): Windows sends diagnostic data, error reports and usage data to Microsoft, apps can use your advertising ID, and the telemetry scheduled tasks and services run. On: all of that is turned off in one go. Each part is only changed where it is on this PC: a service or scheduled task this PC does not have (the Office tasks on a PC without Office, for example) is skipped and the reading says it is not on this PC, and the Defender parts are left out where Windows Security (Defender) is not there. What On changes: Diagnostic data: "Send optional diagnostic data" (Settings > Privacy and security > Diagnostics & feedback) is off, so only required diagnostic data is sent, and the diagnostic data Group Policy is set to Required, so Settings shows it as managed by your organization (Windows Insider builds need optional diagnostic data, so they stop coming while this is on). Windows Error Reporting, the Customer Experience Improvement Program, app inventory collection and remote diagnostic-config downloads are turned off, the device name is kept out of diagnostic data, diagnostic log and dump collection are limited and no extra data is sent with an error report. Feedback: "Feedback frequency" is set to Never, with the policy that hides feedback notifications. Advertising: apps can no longer use your advertising ID and tips and ads are not tailored to your diagnostic data, with the two policies that keep it so for every account. Activity history (the old Timeline) is no longer recorded or uploaded. Inking, typing and speech: the custom inking and typing dictionary, typing insights, "Improve inking and typing" and online speech recognition are off, with the policies that stop handwriting samples and handwriting error reports from being sent and keep online speech recognition off for every account. Voice typing (Win+H) uses online speech recognition, so it does not work while this is on. Websites cannot read your language list, and Start no longer tracks which apps you launch. Device info: Windows no longer downloads device names, pictures and maker apps when you plug in hardware ("No" in System Properties > Hardware > Device Installation Settings, with its policy); drivers still come from Windows Update or your own installer, and a new device may show with a generic icon and name. Defender: automatic sample submission is off, the same as the switch in Windows Security, so Defender asks before it sends a file (the policy earlier Headroom builds wrote for it is removed), and the Defender Core Service''s telemetry and experiments are off by policy. Microsoft recommends leaving those two on, because turning them off can slow how quickly it spots problems such as false alarms; with Tamper Protection on, Windows may refuse them, and the log then says so. Windows Security keeps scanning and updating as normal. Scheduled tasks: the compatibility appraiser and the other Application Experience tasks, the Customer Experience Improvement Program tasks, disk diagnostics, feedback, error reporting, the Autochk proxy, Software Quality Metrics, Data Usage and the four Office telemetry agent tasks are disabled. One of them (StartupAppTask) measures how much each startup app slows down sign-in, so Task Manager''s Startup apps page can show "Not measured" in its Startup impact column. Services: Connected User Experiences and Telemetry (DiagTrack), WAP push message routing, the diagnostics hub collector, Windows Error Reporting, the Inventory and Compatibility Appraisal service and Microsoft Usage and Quality Insights are disabled. Switching it off puts all of it back: the switches Settings has go back on the way Settings does it, the policies are removed, and the tasks and services get back the start types Windows gives them. Reset all puts back the Windows defaults, with the diagnostic data and advertising values this PC had.' `
+    -Desc 'Off (the Windows default): Windows sends diagnostic data, error reports and usage data to Microsoft, apps can use your advertising ID, and the telemetry scheduled tasks and services run. On: all of that is turned off in one go. Each part is only changed where it is on this PC: a service or scheduled task this PC does not have (the Office tasks on a PC without Office, for example) is skipped and the reading says it is not on this PC, and the Defender parts are left out where Windows Security (Defender) is not there. What On changes: Diagnostic data: "Send optional diagnostic data" (Settings > Privacy and security > Diagnostics & feedback) is off, so only required diagnostic data is sent, and the diagnostic data Group Policy is set to Required, so Settings shows it as managed by your organization (Windows Insider builds need optional diagnostic data, so they stop coming while this is on). Windows Error Reporting, the Customer Experience Improvement Program, app inventory collection and remote diagnostic-config downloads are turned off, the device name is kept out of diagnostic data, diagnostic log and dump collection are limited and no extra data is sent with an error report. Feedback: "Feedback frequency" is set to Never, with the policy that hides feedback notifications. Advertising: apps can no longer use your advertising ID and tips and ads are not tailored to your diagnostic data, with the two policies that keep it so for every account. Activity history (the old Timeline) is no longer recorded or uploaded. Inking, typing and speech: the custom inking and typing dictionary, typing insights, "Improve inking and typing" and online speech recognition are off, with the policies that stop handwriting samples and handwriting error reports from being sent and keep online speech recognition off for every account. Voice typing (Win+H) uses online speech recognition, so it does not work while this is on. Websites cannot read your language list, and Start no longer tracks which apps you launch. Device info: Windows no longer downloads device names, pictures and maker apps when you plug in hardware ("No" in System Properties > Hardware > Device Installation Settings, with its policy); drivers still come from Windows Update or your own installer, and a new device may show with a generic icon and name. Defender: automatic sample submission is off, the same as the switch in Windows Security, so Defender asks before it sends a file (the policy earlier Headroom builds wrote for it is removed), and the Defender Core Service''s telemetry and experiments are off by policy. Microsoft recommends leaving those two on, because turning them off can slow how quickly it spots problems such as false alarms; with Tamper Protection on, Windows may refuse them, and the log then says so. Windows Security keeps scanning and updating as normal. Scheduled tasks: the compatibility appraiser and the other Application Experience tasks, the Customer Experience Improvement Program tasks, disk diagnostics, feedback, error reporting, the Autochk proxy, Data Usage and the four Office telemetry agent tasks are disabled (Software Quality Metrics is its own card on the Scheduled tasks page). One of them (StartupAppTask) measures how much each startup app slows down sign-in, so Task Manager''s Startup apps page can show "Not measured" in its Startup impact column. Services: Connected User Experiences and Telemetry (DiagTrack), WAP push message routing, the diagnostics hub collector, Windows Error Reporting, the Inventory and Compatibility Appraisal service and Microsoft Usage and Quality Insights are disabled. Switching it off puts all of it back: the switches Settings has go back on the way Settings does it, the policies are removed, and the tasks and services get back the start types Windows gives them. Reset all puts back the Windows defaults, with the diagnostic data and advertising values this PC had.' `
     -Parts @(
         # --- diagnostic data (was "Optional diagnostic data", id telemetry) ---
         # "Send optional diagnostic data" off in Settings > Privacy and security > Diagnostics & feedback: the three values that switch writes
@@ -5831,7 +5832,7 @@ Add-Tweak -Id 'remove-telemetry' -Cat $cPriv -Def 'Off' -Preset -Risk 'note' -Na
         # It comes first: while the policy is there it, not the switch, decides, so the switch is only set once it is gone.
         pRegOld 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Spynet' 'SubmitSamplesConsent' 2
         pCustom 'DefenderSamples' 'Windows Security: automatic sample submission off (Set-MpPreference -SubmitSamplesConsent AlwaysPrompt), only where Windows Security (Defender) is there    (undo: SendSafeSamples, the Windows default)'
-        # --- telemetry scheduled tasks (were ids telemetry-tasks, task-sqm, task-dusm and task-officetelemetry); a task this PC does not have is skipped ---
+        # --- telemetry scheduled tasks (were ids telemetry-tasks, task-dusm and task-officetelemetry); a task this PC does not have is skipped ---
         pTask '\Microsoft\Windows\Application Experience\Microsoft Compatibility Appraiser'
         pTask '\Microsoft\Windows\Application Experience\ProgramDataUpdater'
         pTask '\Microsoft\Windows\Application Experience\StartupAppTask'
@@ -5843,7 +5844,7 @@ Add-Tweak -Id 'remove-telemetry' -Cat $cPriv -Def 'Off' -Preset -Risk 'note' -Na
         pTask '\Microsoft\Windows\Feedback\Siuf\DmClientOnScenarioDownload'
         pTask '\Microsoft\Windows\Windows Error Reporting\QueueReporting'
         pTask '\Microsoft\Windows\Autochk\Proxy'
-        pTask '\Microsoft\Windows\PI\Sqm-Tasks'
+        # (Software Quality Metrics, \Microsoft\Windows\PI\Sqm-Tasks, is its own card again on the Scheduled tasks page, build 128)
         pTask '\Microsoft\Windows\DUSM\dusmtask'
         pTask '\Microsoft\Office\OfficeTelemetryAgentFallBack'
         pTask '\Microsoft\Office\OfficeTelemetryAgentFallBack2016'
@@ -5856,18 +5857,6 @@ Add-Tweak -Id 'remove-telemetry' -Cat $cPriv -Def 'Off' -Preset -Risk 'note' -Na
         pSvc 'WerSvc' 'Disabled' 'Manual'
         pSvc 'InventorySvc' 'Disabled' 'Manual'
         pSvc 'wuqisvc' 'Disabled' 'Manual'
-    )
-
-Add-Tweak -Id 'task-pca' -Cat $cPriv -Inv -Def 'On' -Name 'Scheduled task: Compatibility Assistant' `
-    -Desc 'On: the Program Compatibility Assistant task (PcaPatchDbTask) that keeps its list of known program-compatibility fixes up to date is enabled. Off: the task is disabled. The list stays as it is; the "this program might not have installed correctly" prompts for old software can then be out of date. If this PC does not have the task the setting reads as not available.' `
-    -Parts @(
-        pTask '\Microsoft\Windows\Application Experience\PcaPatchDbTask'
-    )
-
-Add-Tweak -Id 'task-familysafety' -Cat $cPriv -Inv -Def 'On' -Name 'Scheduled task: Family Safety monitor' `
-    -Desc 'On: the Microsoft Family Safety task (parental controls and screen-time limits) is enabled. Off: the task is disabled. It only matters if this PC is used by a child account in a Microsoft family group. If this PC does not have the task the setting reads as not available.' `
-    -Parts @(
-        pTask '\Microsoft\Windows\Shell\FamilySafetyMonitor'
     )
 
 Add-Tweak -Id 'location' -Cat $cPriv -Inv -Def 'On' -Name 'Location services' `
@@ -6213,13 +6202,6 @@ Add-Tweak -Id 'hibernate' -Cat $cPower -Inv -Def 'On' -Risk 'note' -Name 'Fast S
         pCustom 'Hibernate' 'powercfg /h off   (undo: powercfg /h on)'
     )
 
-# build 124: from the Testing page; an ordinary card
-Add-Tweak -Id 'task-powerdiag' -Cat $cPower -Inv -Def 'On' -Name 'Scheduled task: Power diagnostics' `
-    -Desc 'On: the task that looks at how the PC uses power while it is idle, to feed the Windows power-efficiency diagnostics report, is enabled. Off: the task is disabled. Nothing else depends on it. If this PC does not have the task the setting reads as not available.' `
-    -Parts @(
-        pTask '\Microsoft\Windows\Power Efficiency Diagnostics\AnalyzeSystem'
-    )
-
 # ------------------------------------------------------- Startup apps ---------
 # One switch per program on Task Manager's Startup apps list (built from this PC, so it can differ each run).
 # If the PC cannot be read for some reason, the group is simply missing; the rest of the app is not affected.
@@ -6392,19 +6374,6 @@ Add-Tweak -Id 'auto-maintenance' -Cat $cGame -Inv -Def 'On' -Risk 'note' -Name '
     -Desc 'On: Windows Automatic Maintenance runs background tasks while the PC is idle. These are Store app updates, drive optimisation (TRIM on an SSD), Windows Security scans, system diagnostics and some clean-up. Off: those tasks do not start on their own schedule. You can still update from Windows Update and run Optimize Drives by hand. Windows can switch it back on after a large update, so look again after one.' `
     -Parts @(
         pReg 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\Maintenance' 'MaintenanceDisabled' 1
-    )
-
-Add-Tweak -Id 'task-winsat' -Cat $cGame -Inv -Def 'On' -Name 'Scheduled task: WinSAT benchmark' `
-    -Desc 'On: the task that runs the Windows System Assessment Tool (WinSAT) in the background during automatic maintenance, to refresh the Windows performance score, is enabled. Off: the task is disabled, so no benchmark runs while the PC is idle. The score stays as last measured, and a few old programs read it. If this PC does not have the task the setting reads as not available.' `
-    -Parts @(
-        pTask '\Microsoft\Windows\Maintenance\WinSAT'
-    )
-
-Add-Tweak -Id 'task-xblsave' -Cat $cGame -Inv -Def 'On' -Risk 'note' -Name 'Scheduled task: Xbox game save sync' `
-    -Desc 'On: the two Xbox game save tasks (XblGameSaveTask and XblGameSaveTaskLogon) that help sync cloud saves of Game Pass and Microsoft Store games are enabled. Off: both tasks are disabled, so those saves may not sync until you start the game or the Xbox app. Steam, Epic and GOG saves are not affected. If this PC does not have the tasks the setting reads as not available.' `
-    -Parts @(
-        pTask '\Microsoft\XblGameSave\XblGameSaveTask'
-        pTask '\Microsoft\XblGameSave\XblGameSaveTaskLogon'
     )
 
 # ------------------------------------------------------------ Display ----------
@@ -6890,6 +6859,54 @@ Add-Tweak -Id 'svc-rdp' -Cat $cSvc -Inv -Def 'On' -Name 'Remote Desktop services
         pSvc 'SessionEnv' 'Disabled' 'Manual'
     )
 
+# ------------------------------------------------------- Scheduled tasks ----
+# Build 128 (Tyler: "take SQM tasks out and have it as its own card. Then move all scheduled tasks to its own category"): every card that only
+# switches scheduled tasks is on this page, so they are all in one place (before: Privacy, Power, Gaming and Edge). Tasks that are part of a
+# card with other values (the telemetry tasks in Remove Windows Telemetry, Settings sync, offline map updates) stay in that card. A task this
+# PC does not have reads "not on this PC" and is skipped.
+Add-Tweak -Id 'task-sqm' -Cat $cTasks -Inv -Def 'On' -Name 'Scheduled task: Software Quality Metrics' `
+    -Desc 'On: the Software Quality Metrics task (\Microsoft\Windows\PI\Sqm-Tasks) is enabled. Windows describes it as gathering information about the Trusted Platform Module (TPM), Secure Boot and Measured Boot; it is a report for Microsoft. Off: the task is disabled. BitLocker, the TPM and Secure Boot keep working: they do not depend on it, and the task that installs Secure Boot updates (Secure-Boot-Update, in the same folder) is never touched by Headroom. If this PC does not have the task the setting reads as not available.' `
+    -Parts @(
+        pTask '\Microsoft\Windows\PI\Sqm-Tasks'
+    )
+
+Add-Tweak -Id 'task-pca' -Cat $cTasks -Inv -Def 'On' -Name 'Scheduled task: Compatibility Assistant' `
+    -Desc 'On: the Program Compatibility Assistant task (PcaPatchDbTask) that keeps its list of known program-compatibility fixes up to date is enabled. Off: the task is disabled. The list stays as it is; the "this program might not have installed correctly" prompts for old software can then be out of date. If this PC does not have the task the setting reads as not available.' `
+    -Parts @(
+        pTask '\Microsoft\Windows\Application Experience\PcaPatchDbTask'
+    )
+
+Add-Tweak -Id 'task-familysafety' -Cat $cTasks -Inv -Def 'On' -Name 'Scheduled task: Family Safety monitor' `
+    -Desc 'On: the Microsoft Family Safety task (parental controls and screen-time limits) is enabled. Off: the task is disabled. It only matters if this PC is used by a child account in a Microsoft family group. If this PC does not have the task the setting reads as not available.' `
+    -Parts @(
+        pTask '\Microsoft\Windows\Shell\FamilySafetyMonitor'
+    )
+
+Add-Tweak -Id 'task-powerdiag' -Cat $cTasks -Inv -Def 'On' -Name 'Scheduled task: Power diagnostics' `
+    -Desc 'On: the task that looks at how the PC uses power while it is idle, to feed the Windows power-efficiency diagnostics report, is enabled. Off: the task is disabled. Nothing else depends on it. If this PC does not have the task the setting reads as not available.' `
+    -Parts @(
+        pTask '\Microsoft\Windows\Power Efficiency Diagnostics\AnalyzeSystem'
+    )
+
+Add-Tweak -Id 'task-winsat' -Cat $cTasks -Inv -Def 'On' -Name 'Scheduled task: WinSAT benchmark' `
+    -Desc 'On: the task that runs the Windows System Assessment Tool (WinSAT) in the background during automatic maintenance, to refresh the Windows performance score, is enabled. Off: the task is disabled, so no benchmark runs while the PC is idle. The score stays as last measured, and a few old programs read it. If this PC does not have the task the setting reads as not available.' `
+    -Parts @(
+        pTask '\Microsoft\Windows\Maintenance\WinSAT'
+    )
+
+Add-Tweak -Id 'task-xblsave' -Cat $cTasks -Inv -Def 'On' -Risk 'note' -Name 'Scheduled task: Xbox game save sync' `
+    -Desc 'On: the two Xbox game save tasks (XblGameSaveTask and XblGameSaveTaskLogon) that help sync cloud saves of Game Pass and Microsoft Store games are enabled. Off: both tasks are disabled, so those saves may not sync until you start the game or the Xbox app. Steam, Epic and GOG saves are not affected. If this PC does not have the tasks the setting reads as not available.' `
+    -Parts @(
+        pTask '\Microsoft\XblGameSave\XblGameSaveTask'
+        pTask '\Microsoft\XblGameSave\XblGameSaveTaskLogon'
+    )
+
+Add-Tweak -Id 'edge-tasks' -Cat $cTasks -Inv -Def 'On' -Preset -Risk 'note' -Name 'Edge background update tasks' `
+    -Desc 'On: Edge Update starts at sign-in and every hour (its two scheduled tasks are enabled). Off: both tasks are disabled, which keeps the "Microsoft Edge Update" process out of your background list. Edge, and the WebView2 component that many apps use, then stop getting background updates, so only switch this off if you do not use Edge.' `
+    -Parts @(
+        pTaskDyn '\' 'MicrosoftEdgeUpdateTask' 'scheduled tasks \MicrosoftEdgeUpdateTask* (Edge Update, at sign-in and hourly): off    (undo: on)'
+    )
+
 # ------------------------------------------------------- Storage and clean-up ---
 Add-Tweak -Id 'storage-sense' -Cat $cStore -Inv -Def 'Off' -Name 'Storage Sense' `
     -Desc 'On: Storage Sense is on: it deletes temporary files and old Recycle Bin files on its own, and can be set up to clear your Downloads folder as well. Off: Storage Sense is turned off, so Windows deletes nothing by itself: you decide when to clear space, for example with the two clean-up actions below. This is the Storage Sense switch in Settings > System > Storage, and it works the same way; only that one switch is written. Reset all removes the value, which is the Windows default: Storage Sense is off until you turn it on, or until Windows turns it on by itself when disk space runs low (it then writes the value). A PC where it was never switched on shows as off here too.' `
@@ -6995,9 +7012,12 @@ Add-Tweak -Id 'blackdesk' -Cat $cLook -Def 'Off' -Preset -Name 'Solid black desk
     )
 
 Add-Tweak -Id 'animations' -Cat $cLook -Inv -Def 'On' -Preset -Explorer -Name 'Visual effects (animations, shadows)' `
-    -Desc 'On: Windows visual effects are as Windows has them (the Windows default). Off: Visual Effects is set to Custom with only "Smooth edges of screen fonts" left on. That keeps ClearType, so text stays sharp. The setting is in Performance Options > Visual Effects. Everything else is switched off: the window, taskbar, control, menu, tooltip, combo box and list scrolling animations, Aero Peek, the shadows under windows, the mouse pointer and desktop icon labels, the translucent selection rectangle, showing window contents while you drag (a window moves as an outline), keeping taskbar thumbnail previews, and picture and video thumbnails in File Explorer (they show as plain icons). It is applied to the running session at once and Explorer restarts. Switching it back on puts back the Windows default for all of these.' `
+    -Desc 'On: Windows visual effects are as Windows has them (the Windows default). Off: Visual Effects in Performance Options is set to "Adjust for best performance", the same as picking it there: every effect is switched off, "Smooth edges of screen fonts" included, so text is drawn without ClearType and looks jagged, most of all at small sizes. Switched off: the window, taskbar, control, menu, tooltip, combo box and list scrolling animations, Aero Peek, the shadows under windows, the mouse pointer and desktop icon labels, the translucent selection rectangle, showing window contents while you drag (a window moves as an outline), keeping taskbar thumbnail previews, picture and video thumbnails in File Explorer (they show as plain icons), and font smoothing. It is applied to the running session at once and Explorer restarts. Switching it back on puts back the Windows default for all of these, font smoothing (ClearType) included.' `
     -Parts @(
-        pReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects' 'VisualFXSetting' 3 0
+        # build 128 (Tyler: "Switch to real best performance"): 2 = "Adjust for best performance", with every effect off, font smoothing
+        # included (before: 3 = Custom with font smoothing kept on). 2 with font smoothing on left Performance Options with no option picked
+        # ("So now visual effects has nothing selected"): 2 only fits when every effect is off
+        pReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects' 'VisualFXSetting' 2 0
         pReg 'HKCU:\Control Panel\Desktop\WindowMetrics' 'MinAnimate' '0' '1' 'String'
         pReg $adv 'TaskbarAnimations' 0 1
         pReg $adv 'ListviewAlphaSelect' 0 1
@@ -7006,7 +7026,8 @@ Add-Tweak -Id 'animations' -Cat $cLook -Inv -Def 'On' -Preset -Explorer -Name 'V
         pReg 'HKCU:\Software\Microsoft\Windows\DWM' 'EnableAeroPeek' 0 1
         pReg 'HKCU:\Software\Microsoft\Windows\DWM' 'AlwaysHibernateThumbnails' 0
         pReg 'HKCU:\Control Panel\Desktop' 'DragFullWindows' '0' '1' 'String'
-        pReg 'HKCU:\Control Panel\Desktop' 'FontSmoothing' '2' '2' 'String'
+        # "Smooth edges of screen fonts" off, as best performance has it (undo: 2, on, the Windows default); the type stays ClearType for undo
+        pReg 'HKCU:\Control Panel\Desktop' 'FontSmoothing' '0' '2' 'String'
         pReg 'HKCU:\Control Panel\Desktop' 'FontSmoothingType' 2 2
         pCustom 'AnimLive' 'also applied to the running session'
     )
@@ -7306,12 +7327,6 @@ Add-Tweak -Id 'edge-newtab' -Cat $cEdge -Inv -Def 'On' -Name 'Edge: news feed on
     -Parts @(
         pReg $edge 'NewTabPageContentEnabled' 0
         pReg $edge 'NewTabPageHideDefaultTopSites' 1
-    )
-
-Add-Tweak -Id 'edge-tasks' -Cat $cEdge -Inv -Def 'On' -Preset -Risk 'note' -Name 'Edge background update tasks' `
-    -Desc 'On: Edge Update starts at sign-in and every hour (its two scheduled tasks are enabled). Off: both tasks are disabled, which keeps the "Microsoft Edge Update" process out of your background list. Edge, and the WebView2 component that many apps use, then stop getting background updates, so only switch this off if you do not use Edge.' `
-    -Parts @(
-        pTaskDyn '\' 'MicrosoftEdgeUpdateTask' 'scheduled tasks \MicrosoftEdgeUpdateTask* (Edge Update, at sign-in and hourly): off    (undo: on)'
     )
 
 # ----------------------------------------------------------------- Apps --------
@@ -9314,9 +9329,9 @@ $script:AdvancedExtra = @(
     # Remove apps (all but Snipping Tool, Xbox app and sign-in, and the Microsoft Store)
     'apps-news', 'apps-mail', 'apps-phone', 'apps-media', 'apps-notes', 'apps-extras', 'apps-widgets', 'apps-promo',
     'apps-dolby', 'apps-gamebar', 'apps-clock', 'apps-startexp', 'apps-camera', 'apps-paint', 'apps-recorder',
-    # more services and three scheduled tasks (build 128: Software Quality Metrics is part of "Remove Windows Telemetry", in Recommended)
+    # more services and the four scheduled tasks (build 128: Software Quality Metrics is its own card again, as before the merge)
     'svc-smsrouter', 'svc-scpolicy', 'svc-biometric', 'svc-sensormon', 'svc-sensordata',
-    'task-maps', 'task-familysafety', 'task-powerdiag'
+    'task-sqm', 'task-maps', 'task-familysafety', 'task-powerdiag'
 )
 # the warning for Advanced Debloat: shown in its part of the window, and (with Yes / No) before it does anything
 $script:AdvancedWarningText = 'Advanced Debloat is only recommended for PCs that are used mainly for gaming.' + "`r`n" + "`r`n" +
@@ -10676,8 +10691,8 @@ Add-GQ -Id 'clip' -Group 'Accounts and cloud' `
 # app tracking and device info cards that the ads and device info questions used to own; a card is one switch, so one question owns it
 Add-GQ -Id 'diag' -Group 'Privacy' `
     -Q 'Do you want to stop Windows collecting diagnostic, advertising and usage data for Microsoft, and update sharing with other PCs?' `
-    -Help 'Yes turns on Remove Windows Telemetry: diagnostic data at the least Windows allows, and error reporting, the telemetry services and scheduled tasks (the Office ones too), the advertising ID, activity history, feedback pop-ups, inking and typing data collection, language list sharing and app-launch tracking, device info downloads, Defender sample sending and Defender Core telemetry all off. It also switches off the data usage meter and Windows Update sharing with other PCs. Windows Security keeps scanning and updating as normal; voice typing (Win+H) stops working, because it uses online speech recognition.' `
-    -Yes @('remove-telemetry', 'svc-datausage', 'deliveryopt', 'svc-dosvc')
+    -Help 'Yes turns on Remove Windows Telemetry: diagnostic data at the least Windows allows, and error reporting, the telemetry services and scheduled tasks (the Office ones too), the advertising ID, activity history, feedback pop-ups, inking and typing data collection, language list sharing and app-launch tracking, device info downloads, Defender sample sending and Defender Core telemetry all off. It also switches off the Software Quality Metrics task, the data usage meter and Windows Update sharing with other PCs. Windows Security keeps scanning and updating as normal; voice typing (Win+H) stops working, because it uses online speech recognition.' `
+    -Yes @('remove-telemetry', 'task-sqm', 'svc-datausage', 'deliveryopt', 'svc-dosvc')
 Add-GQ -Id 'ads' -Group 'Privacy' `
     -Q 'Do you want to stop tips, suggestions and web results in Windows?' `
     -Help 'Yes turns off tailored tips, suggested and auto-installed apps and web results in Start search. (The advertising ID, activity history, feedback pop-ups and app tracking go with the diagnostic data question above.)' `
@@ -11311,6 +11326,8 @@ function Ui-InitTheme {
         PrimaryDown = (Rgb 0 94 210)     # the main button while it is pressed
         Good      = (Rgb 76 175 80)      # green (#4caf50)
         BadgeText = (Rgb 255 255 255)    # the words and icon on a filled risk badge: white on green, orange and red (build 128; was near-black on green and orange)
+        BadgeGood = (Rgb 62 150 66)      # (build 128, Tyler: "slightly darken the yellow and green") the Low risk and Medium risk badge fills, a step
+        BadgeWarn = (Rgb 226 146 30)     # darker than Good and Warn so the white text reads better; Risky keeps Bad. Good and Warn stay as they are elsewhere
         GoodSoft  = (Rgb 51 71 54)
         Warn      = (Rgb 255 167 38)
         WarnSoft  = (Rgb 87 69 46)
@@ -12864,7 +12881,8 @@ function Ui-PaintRow {
     if ($e.Choices) { Ui-DrawChoices $g $e $tx ($y + $o.ChoiceY) $o.TextW $o.ChoiceH }
     # the bottom line: the risk badge (filled, with its icon) and View Description at the left; the switch and </> at the right
     $rk = [string]$e.RiskKey
-    $rf = $Th[$rk]; if (-not $on -or -not $rf) { $rf = $Th.Raised }
+    $rf = $Th['Badge' + $rk]; if (-not $rf) { $rf = $Th[$rk] }          # (build 128: the badge's own darker fill where it has one)
+    if (-not $on -or -not $rf) { $rf = $Th.Raised }
     $rt = $Th.BadgeText
     if (-not $on) { $rt = $Th.Dim }
     $ricon = 'shieldok'; if ($rk -ne 'Good') { $ricon = 'warn' }
@@ -14713,6 +14731,7 @@ $script:NavIcons = @{
     'Placebo Tweaks'      = @(@('c', 9, 3, 9, 9, 4.5, 18, 5.2, 20, 18.8, 20, 19.5, 18, 15, 9, 15, 3), @('p', 8, 3, 16, 3), @('p', 7.5, 14, 16.5, 14))
     'Security prompts'    = @(@('r', 5, 11, 14, 10, 2.5), @('a', 12, 11, 4, 180, 180), @('d', 12, 16, 1.2))
     'Services'            = @(@('o', 6, 6, 12, 12), @('o', 9.5, 9.5, 5, 5), @('k', 12, 12, 6, 9, 8, 22.5))
+    'Scheduled tasks'     = @(@('r', 3, 5, 18, 16, 2.5), @('p', 3, 10, 21, 10), @('p', 8, 3, 8, 7), @('p', 16, 3, 16, 7), @('p', 8.5, 15, 11, 17.5, 15.5, 13))
     'Storage and clean-up' = @(@('p', 4, 6, 20, 6), @('p', 9, 6, 9, 4, 15, 4, 15, 6), @('p', 6, 6, 7, 20, 17, 20, 18, 6), @('p', 10, 10, 10, 16), @('p', 14, 10, 14, 16))
     'Look and feel'       = @(@('o', 3, 3, 18, 18), @('d', 8, 10, 1.3), @('d', 12, 7.5, 1.3), @('d', 16, 10, 1.3), @('d', 9, 15, 1.3))
     'File Explorer'       = @(, @('c', 3, 6, 9.5, 6, 11.5, 8.5, 21, 8.5, 21, 19, 3, 19))
@@ -18061,7 +18080,8 @@ $script:RecommendedSummary = @(
         'Program Compatibility Assistant off',
         'Service Host processes merged (about 50 fewer svchost.exe)') }
     @{ H = 'Look and feel'; L = @(
-        'Dark mode, solid black desktop, no transparency or visual effects',
+        'Dark mode, solid black desktop, no transparency',
+        'Visual effects at best performance (font smoothing off too)',
         'Taskbar icons on the left; End task in the taskbar menu',
         'Widgets, Chat, search and Task View taskbar buttons hidden',
         'Start menu Recommended section hidden; Dynamic Lighting off',
@@ -18101,7 +18121,7 @@ $script:AdvancedSummary = @(
         'Search indexer on demand; smart card and Xbox services off',
         'Printing off (it asks first)',
         'SMS Router, Smart Card Removal Policy, Biometric and both Sensor services off',
-        'Maps update, Family Safety and Power Diagnostics tasks off') }
+        'Software Quality Metrics, Maps update, Family Safety, Power Diagnostics tasks off') }
     @{ H = 'File Explorer'; L = @(
         'File Explorer opens to This PC') }
     @{ H = 'Apps removed (cannot be put back from this app)'; L = @(
