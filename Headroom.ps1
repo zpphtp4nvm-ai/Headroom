@@ -128,9 +128,10 @@ function Emit {
     # Vals:   every value of the setting, one line each: kind, where, now, what the setting sets, and the part's state (build 126: "</>")
     # AtDef:  the setting reads applied only because nothing is set and Windows already has it so (build 127, pMissing: HAGS, Memory Integrity)
     # Left:   (build 128) a card with parts that remove apps (pOneWay): the names of those parts that are still on this PC, '; '-joined
-    param([string]$Kind, [string]$Id = '', [string]$State = '', [string]$Detail = '', [string]$Text = '', [string]$Color = 'Gray', [int]$A = 0, [int]$B = 0, [string]$Choice = '', [string]$Read = '', [string]$Mine = '', [string]$Diff = '', [string]$Vals = '', [bool]$AtDef = $false, [string]$Left = '')
+    # Deep:   (build 128) where the values only Deeper removal writes stand: 'all', 'some', 'none', or '' (no checkbox; see Get-PartsState)
+    param([string]$Kind, [string]$Id = '', [string]$State = '', [string]$Detail = '', [string]$Text = '', [string]$Color = 'Gray', [int]$A = 0, [int]$B = 0, [string]$Choice = '', [string]$Read = '', [string]$Mine = '', [string]$Diff = '', [string]$Vals = '', [bool]$AtDef = $false, [string]$Left = '', [string]$Deep = '')
     if ($null -eq $Q) { return }
-    $Q.Enqueue([pscustomobject]@{ Kind = $Kind; Id = $Id; State = $State; Detail = $Detail; Text = $Text; Color = $Color; A = $A; B = $B; Choice = $Choice; Read = $Read; Mine = $Mine; Diff = $Diff; Vals = $Vals; AtDef = $AtDef; Left = $Left })
+    $Q.Enqueue([pscustomobject]@{ Kind = $Kind; Id = $Id; State = $State; Detail = $Detail; Text = $Text; Color = $Color; A = $A; B = $B; Choice = $Choice; Read = $Read; Mine = $Mine; Diff = $Diff; Vals = $Vals; AtDef = $AtDef; Left = $Left; Deep = $Deep })
 }
 
 # --------------------------------------------------- the undo record (store) --
@@ -1519,10 +1520,15 @@ function pBack   { param($Value, $Part, [switch]$NoneApplied) $Part['Back'] = $V
 # pLock (pReg ...): a registry value that goes with the card's switch but that the Windows Settings switch itself does not write: its Group
 # Policy (which locks the switch in Settings) and the related values that have no switch. Build 126 (Tyler: "move our disable in registry
 # into the box it belongs to and combine them again"; "One switch per card"): these were the "Disable in registry" boxes of builds 124
-# and 125. Switching the card off writes them with the switch values, switching it back on (and Reset all) takes them away again.
-# The switch values decide where the switch stands: while those are applied the card reads applied, and a value of this kind that is not
-# written yet only means Apply all, Tweak all and the presets still write it (Test-Unwritten); while the switch values are not applied,
-# a value of this kind that is still set makes the card "partly applied" (the policy still holds the feature off).
+# and 125. Build 128 (Tyler: "I want all of our settings as if we are just clicking the switch off. That's it", then "Add it in as a
+# checkbox on the card to click that says deeper removal and if checked it'll do the extras"): the switch alone writes only what the
+# Windows Settings switch writes. These values are written only when "Deeper removal" is ticked on the card (the plan item carries
+# Deep = 'on'), and unticking it puts them back the way Windows has them (Deep = 'off'); with neither they are left as they are.
+# Switching the card back on, and Reset all, still take them away. The switch values decide where the switch stands: a value of this kind
+# that is not written never makes the card unapplied, and Apply all, Tweak all and the presets never write it by themselves; while the
+# switch values are not applied, a value of this kind that is still set makes the card "partly applied" (the policy still holds the
+# feature off). Get-PartsState says whether they are on this PC (Deep: 'all', 'some', 'none'; '' when the card has none that apply here),
+# which is what the checkbox shows. A card none of whose switch values is on this PC has these values as its switch (Test-DeepDecides).
 function pLock   { param($Part) $Part['Lock'] = $true; return $Part }
 # pMissing 'Function' (pReg ...): a registry value whose absence leaves the feature to Windows or the driver (build 127: HAGS, Memory
 # Integrity). While the value is missing, the named function asks Windows what it does and returns @{ On; Text }: On = the value counts as
@@ -1697,6 +1703,9 @@ function Add-Tweak {
     foreach ($p in @($t.Parts)) {
         if ($p.OneWay) { $seenOneWay = $true } elseif ($seenOneWay) { throw "setting ${Id}: its pOneWay parts must come after all its other parts" }
     }
+    # (build 128) values that only "Deeper removal" writes (pLock): the card shows that checkbox
+    $t.HasDeep = (@(@($t.Parts) | Where-Object { $_.Lock }).Count -gt 0)
+    if ($t.HasDeep -and ($Once -or $Plan -or $OneWay -or $Choices.Count -gt 0)) { throw "setting ${Id}: Deeper removal (pLock) is for a plain on/off switch that can be put back" }
     if ($At -ge 0 -and $At -le $script:Catalog.Count) { $script:Catalog.Insert($At, $t) } else { [void]$script:Catalog.Add($t) }
     $script:ById[$Id] = $t
 }
@@ -1789,6 +1798,7 @@ function Get-PartState {
             $script:NowAt = ('{0}\{1}' -f $p.Path, $p.Name)
             $script:NowIs = Now-RegText $c
             $script:NowWant = Now-RegText @{ Exists = $true; Value = $p.Value; Kind = [string]$p.Type }
+            if ($p.Lock) { $script:NowWant += ' with Deeper removal' }          # (build 128) only written when that is ticked
             $script:Now = ('{0}: {1}, wanted {2}' -f $script:NowAt, $script:NowIs, $script:NowWant)
             if ($p.Old) {
                 # build 125: only while the value an earlier build wrote is still there does it get a line in the reading; once it is gone (or it
@@ -1820,10 +1830,11 @@ function Get-PartState {
                     return 'Off'
                 }
             }
-            # build 126: a value that goes with the switch (pLock) and is not there yet: written with the switch, so say that, not "not set"
+            # build 126: a value that goes with the switch (pLock) and is not there: say so, not "not set"; build 128: it is only written
+            # with Deeper removal ticked
             if ($p.Lock -and -not $c.Exists) {
-                $script:NowIs = 'no value yet'
-                $script:Now = ('{0}: no value yet, wanted {1} (written with the switch)' -f $script:NowAt, $script:NowWant)
+                $script:NowIs = 'no value'
+                $script:Now = ('{0}: no value, wanted {1}' -f $script:NowAt, $script:NowWant)
             }
             # a switch Windows ships off, where a missing value is off (pBack -NoneApplied): no value is the switch off, as Settings shows it.
             # Build 125: the reading says so in words ("not set" there read as if the switch had not been turned off)
@@ -2017,6 +2028,7 @@ function Get-PartsState {
     $wOn = 0; $wOff = 0; $wLeft = @()               # (build 128) the parts that remove apps (pOneWay), counted on their own; the ones still on this PC
     $reads = New-Object System.Collections.ArrayList
     $diff = New-Object System.Collections.ArrayList
+    $lDiff = New-Object System.Collections.ArrayList         # (build 128) the same for the values only Deeper removal writes
     $vals = New-Object System.Collections.ArrayList          # every value as it is now and what the setting sets (build 126: the "</>" button)
     foreach ($p in (Expand-Parts $t)) {
         $script:Why = ''
@@ -2034,7 +2046,8 @@ function Get-PartsState {
         }
         if ($r -eq 'On' -and $script:PartAtDef -and -not $p.Lock) { $defOn++ }
         if ($script:Now) { [void]$reads.Add([string]$script:Now) }
-        if ($r -eq 'Off' -or $r -eq 'Partial') { [void]$diff.Add((Get-DiffLine $p)) }
+        # (build 128) a value only Deeper removal writes is not a change waiting to be made (unless it is the switch: see below)
+        if ($r -eq 'Off' -or $r -eq 'Partial') { if ($p.Lock) { [void]$lDiff.Add((Get-DiffLine $p)) } else { [void]$diff.Add((Get-DiffLine $p)) } }
         if ($r -ne 'Skip' -and ($script:NowAt -or $script:Now)) { [void]$vals.Add((Get-DiffLine $p) + "`t" + $r) }
         if ($p.Lock -and $r -ne 'NA') {
             switch ($r) {
@@ -2051,8 +2064,15 @@ function Get-PartsState {
             'NA'      { $na++; if ($script:Why) { $why += $script:Why } }
         }
     }
-    # none of the switch's own values is on this PC: the values that go with it decide on their own
-    if ($on + $off -eq 0 -and $lOn + $lOff -gt 0) { $on = $lOn; $off = $lOff; $onI = $lOnI; $lOn = 0; $lOff = 0; $lOnI = 0 }
+    # none of the switch's own values is on this PC: the values that go with it decide on their own (and are then the switch: no
+    # Deeper removal checkbox, see Test-DeepDecides)
+    if ($on + $off -eq 0 -and $lOn + $lOff -gt 0) { $on = $lOn; $off = $lOff; $onI = $lOnI; $lOn = 0; $lOff = 0; $lOnI = 0; foreach ($dl in $lDiff) { [void]$diff.Add($dl) } }
+    # (build 128) where the values only Deeper removal writes stand: 'all' of them set, 'none' (none set that differs from what Windows
+    # ships), 'some', or '' (the card has none that apply on this PC). The card's checkbox shows this.
+    $deep = ''
+    if ($lOn + $lOff -gt 0) {
+        if ($lOff -eq 0) { $deep = 'all' } elseif ($lOnI -eq 0) { $deep = 'none' } else { $deep = 'some' }
+    }
     # (build 128) nothing else of the card is on this PC: the parts that remove apps decide on their own
     $wDecide = $false
     if ($on + $off -eq 0 -and $wOn + $wOff -gt 0) { $on = $wOn; $off = $wOff; $onI = $wOn; $wDecide = $true }
@@ -2066,7 +2086,7 @@ function Get-PartsState {
         $d = 'Nothing to change on this PC'; if ($why.Count) { $d = ($why | Select-Object -First 1) }
         elseif ($gated.Count) { $d = (Ed-ClassName (Get-WinEdition).Class) + ' ignores this setting: ' + (Ed-Reason $gated[0].Ed) }
         if (-not $rd) { $rd = $d }          # nothing was read (every value is one this edition ignores): the reason is the reading
-        return @{ State = 'NA'; Read = $rd; Detail = $d; Vals = $vl; Left = $left }
+        return @{ State = 'NA'; Read = $rd; Detail = $d; Vals = $vl; Left = $left; Deep = '' }
     }
     # the apps it can remove that are still here, on a card whose switch is in place: said, so the card does not look finished
     if ($off -eq 0 -and $left -and -not $wDecide) { $note = (' (still on this PC: {0}; Apply all and the presets ask before removing anything)' -f $left) + $note }
@@ -2077,15 +2097,19 @@ function Get-PartsState {
         $note += (' ({0} value{1} left out on {2}: {3})' -f $gated.Count, $(if ($gated.Count -gt 1) { 's' } else { '' }), (Ed-ClassName (Get-WinEdition).Class), $gWhyText)
     }
     if ($off -eq 0)  {
-        # the switch is applied; a value that goes with it and is not written yet is written by Apply all, Tweak all and the presets
-        if ($lOff -gt 0) { $note = (' ({0} registry value{1} that go{2} with it not written yet; Apply all writes {3})' -f $lOff, $(if ($lOff -gt 1) { 's' } else { '' }), $(if ($lOff -gt 1) { '' } else { 'es' }), $(if ($lOff -gt 1) { 'them' } else { 'it' })) + $note }
+        # the switch is applied. (build 128) Where the values that only Deeper removal writes stand is said; a missing one is not
+        # "not applied": Apply all, Tweak all and the presets never write them by themselves
+        if ($deep -eq 'all') { $note = ' (Deeper removal is in place)' + $note }
+        elseif ($deep -eq 'some') { $note = (' (Deeper removal partly in place: {0} of {1} values)' -f $lOn, ($lOn + $lOff)) + $note }
         # (build 127) applied only because nothing is set and Windows already has it so: that is the Windows default for this PC. A value
         # that goes with the switch (pLock) and is set keeps it an ordinary applied setting
-        if ($defOn -gt 0 -and $defOn -eq $on -and $lOn -eq 0) { return @{ State = 'On'; Read = $rd; Detail = 'Already so: nothing is set, and Windows has it this way on this PC (its default here)' + $note; Vals = $vl; AtDef = $true; Left = $left } }
-        return @{ State = 'On';  Read = $rd; Detail = 'Applied' + $note; Vals = $vl; Left = $left }
+        if ($defOn -gt 0 -and $defOn -eq $on -and $lOn -eq 0) { return @{ State = 'On'; Read = $rd; Detail = 'Already so: nothing is set, and Windows has it this way on this PC (its default here)' + $note; Vals = $vl; AtDef = $true; Left = $left; Deep = $deep } }
+        return @{ State = 'On';  Read = $rd; Detail = 'Applied' + $note; Vals = $vl; Left = $left; Deep = $deep }
     }
-    if ($onI -eq 0 -and $lOnI -eq 0)  { return @{ State = 'Off'; Read = $rd; Diff = $df; Detail = $(if ($t.Once) { 'Ready to run' } else { 'Not applied' }) + $note; Vals = $vl; Left = $left } }
-    return @{ State = 'Partial'; Read = $rd; Diff = $df; Detail = ("Partly applied: {0} of {1} parts" -f ($on + $lOn), ($on + $off + $lOn + $lOff)) + $note; Vals = $vl; Left = $left }
+    if ($onI -eq 0 -and $lOnI -eq 0)  { return @{ State = 'Off'; Read = $rd; Diff = $df; Detail = $(if ($t.Once) { 'Ready to run' } else { 'Not applied' }) + $note; Vals = $vl; Left = $left; Deep = $deep } }
+    # (build 128) the switch is not applied but values that only Deeper removal writes are still set: they still hold the feature off
+    if ($onI -eq 0) { $note = (' (only values of Deeper removal are set: {0} of {1})' -f $lOn, ($lOn + $lOff)) + $note }
+    return @{ State = 'Partial'; Read = $rd; Diff = $df; Detail = ("Partly applied: {0} of {1} parts" -f $on, ($on + $off)) + $note; Vals = $vl; Left = $left; Deep = $deep }
 }
 # One value of a setting that is not the way the setting sets it, as one line for the window: what it is (the part's kind), where, what
 # it is now and what the setting sets, separated by tabs; a custom part, which has no such pieces, gives its whole reading instead
@@ -2241,7 +2265,9 @@ function Revert-ChoicePart {
 function Invoke-TweakApply {
     # $Choice: for a setting with options, the key of the option to set ('' = the first one that changes something)
     # -Remove: (build 128) the user answered Yes to removing the apps this card removes (its pOneWay parts); without it they are left alone
-    param($t, [string]$Choice = '', [switch]$Remove)
+    # -Deep:   (build 128) the values only Deeper removal writes (pLock): 'on' = written, 'off' = put back the way Windows has them (as
+    #          switching the card back does), '' = left as they are. Where they are the switch itself (Test-DeepDecides) they are written.
+    param($t, [string]$Choice = '', [switch]$Remove, [string]$Deep = '')
     $script:CurTweak = $t
     if ($t.Once) {
         # an action, not a switch: it runs, and there is no snapshot or undo record
@@ -2267,7 +2293,15 @@ function Invoke-TweakApply {
         }
     } else {
         $noApp = [ordered]@{}; $kept = @()
+        $deepAsSwitch = $false; if ($t.HasDeep) { $deepAsSwitch = (Test-DeepDecides $t) }
+        $deepN = 0
         foreach ($p in (Expand-Parts $t)) {
+            # (build 128) a value only Deeper removal writes: only when it is ticked; unticked, it is put back the way Windows has it
+            if ($p.Lock -and -not $p.Old -and -not $deepAsSwitch) {
+                if ($Deep -eq 'on') { Apply-Part $p $snap; $deepN++ }
+                elseif ($Deep -eq 'off') { Revert-Part $p $snap; $deepN++ }
+                continue
+            }
             # (build 128) a value for an app that is not on this PC (pIf) is not written; the log names the app once
             if ($p.If -and -not (Test-PartIf $p)) { $a = [string]$p.IfApp; if ($noApp.Contains($a)) { $noApp[$a] = [int]$noApp[$a] + 1 } else { $noApp[$a] = 1 }; continue }
             if ($p.OneWay) {
@@ -2284,6 +2318,8 @@ function Invoke-TweakApply {
         }
         foreach ($a in @($noApp.Keys)) { Say ("  {0} is not on this PC: its {1} value{2} left out" -f $a, $noApp[$a], $(if ($noApp[$a] -gt 1) { 's are' } else { ' is' })) 'DarkGray' }
         if ($kept.Count) { Say ('  left on this PC (removing them was not chosen for this run): ' + ($kept -join '; ')) 'DarkGray' }
+        if ($deepN -gt 0 -and $Deep -eq 'on') { Say ('  Deeper removal: {0} more value{1} written (its Group Policy and the values Windows Settings does not write)' -f $deepN, $(if ($deepN -gt 1) { 's' } else { '' })) 'DarkGray' }
+        if ($deepN -gt 0 -and $Deep -eq 'off') { Say ('  Deeper removal taken out: {0} value{1} put back the way Windows has {2}' -f $deepN, $(if ($deepN -gt 1) { 's' } else { '' }), $(if ($deepN -gt 1) { 'them' } else { 'it' })) 'DarkGray' }
     }
     $store[$t.Id] = $snap
     Save-Store $store
@@ -2458,11 +2494,12 @@ function Describe-Tweak {
             'appx'   { foreach ($x in $p.Patterns) { $lines += ("app {0}: removed" -f $x) } }
             'custom' { if ($p.Info) { $lines += $p.Info } }
         }
-        # (build 128) the marks of pIf and pOneWay, on the lines this part just added
-        if (($p.If -or $p.OneWay) -and $lines.Count -gt $n0) {
+        # (build 128) the marks of pIf, pOneWay and pLock, on the lines this part just added
+        if (($p.If -or $p.OneWay -or $p.Lock) -and $lines.Count -gt $n0) {
             for ($i = $n0; $i -lt $lines.Count; $i++) {
                 if ($p.If) { $lines[$i] = [string]$lines[$i] + ('    [only when {0} is on this PC]' -f [string]$p.IfApp) }
                 if ($p.OneWay) { $lines[$i] = [string]$lines[$i] + '    [only after a Yes to removing it; switching the card back does not put it back]' }
+                if ($p.Lock) { $lines[$i] = [string]$lines[$i] + '    [only with Deeper removal ticked]' }
             }
         }
     }
@@ -2589,7 +2626,7 @@ function Invoke-Scan {
             $i++
             $r = $null
             try { $r = Get-TweakState $t } catch { $r = @{ State = 'Unknown'; Detail = "Could not check: $($_.Exception.Message)" } }
-            Emit 'state' $t.Id $r.State $r.Detail '' 'Gray' $i $n ([string]$r.Choice) ([string]$r.Read) (Get-MineText $r.State $store $t.Id) ([string]$r.Diff) ([string]$r.Vals) ([bool]$r.AtDef) ([string]$r.Left)
+            Emit 'state' $t.Id $r.State $r.Detail '' 'Gray' $i $n ([string]$r.Choice) ([string]$r.Read) (Get-MineText $r.State $store $t.Id) ([string]$r.Diff) ([string]$r.Vals) ([bool]$r.AtDef) ([string]$r.Left) ([string]$r.Deep)
             $moved = $clock.Elapsed.TotalSeconds
         }
         [void](Pre-Note)
@@ -2609,17 +2646,31 @@ function Invoke-Scan {
 # value means off (pBack -NoneApplied: clipboard history, cloud clipboard, "Record what happened", title bar shake), reads as off while
 # it has no value at all. True when such a value is still missing: Apply all, Tweak all and the presets then still write the value
 # Settings writes when the switch is turned off, so the setting is turned off for real and its reading shows the value.
-# Build 126: also true while a value that goes with the switch (pLock) is not written yet, on a card whose switch values are applied.
+# (Build 126 made it true too while a value that goes with the switch (pLock) was not written yet; build 128 no longer does: those values
+# are only written when Deeper removal is ticked on the card, never by Apply all, Tweak all or a preset on their own.)
 function Test-Unwritten {
     param($t)
-    if (-not $t -or $t.Choices -or $t.Once) { return $false }
+    if (-not $t -or $t.Choices -or $t.Once -or -not $t.DefApplied) { return $false }
     $script:CurTweak = $t
     foreach ($p in (Expand-Parts $t)) {
         if ([string]$p.T -ne 'reg') { continue }
-        if ($t.DefApplied -and $p.NoneApplied -and -not (Reg-Read $p.Path $p.Name).Exists) { return $true }
-        if ($p.Lock -and -not $p.Old) { $r = Get-PartState $p; if ($r -eq 'Off' -or $r -eq 'Partial') { return $true } }
+        if ($p.NoneApplied -and -not (Reg-Read $p.Path $p.Name).Exists) { return $true }
     }
     return $false
+}
+# (build 128) True when none of a card's own switch values can be read on this PC (each is not on this PC, or a protected switch that
+# cannot show it is off), so the values that only Deeper removal writes are the switch itself, the same rule Get-PartsState uses: they
+# are written and read like any other value, and the card has no checkbox. Reads the PC.
+function Test-DeepDecides {
+    param($t)
+    if (-not $t -or -not $t.HasDeep) { return $false }
+    $script:CurTweak = $t
+    foreach ($p in (Expand-Parts $t)) {
+        if ($p.Lock -or $p.OneWay) { continue }
+        $r = Get-PartState $p
+        if ($r -eq 'On' -or $r -eq 'Off' -or $r -eq 'Partial') { return $false }
+    }
+    return $true
 }
 function Get-SwitchOn {
     param($t, [bool]$applied)
@@ -2671,6 +2722,9 @@ function Invoke-Plan {
             } catch { $failed = $_.Exception.Message }
         }
         if ($t.Removes -and -not $undo -and -not $activate -and -not $reinstall -and [bool]$item.RemoveApps) { $shown += ' (and the apps you said Yes to removing)' }
+        # (build 128) the values only Deeper removal writes: added or taken out with this change
+        $deepIt = ''; if ($t.HasDeep -and -not $undo -and -not $activate -and -not $reinstall) { $deepIt = [string]$item.Deep }
+        if ($deepIt -eq 'on') { $shown += ' (with Deeper removal)' } elseif ($deepIt -eq 'off') { $shown += ' (Deeper removal taken out)' }
         Emit 'item' $t.Id 'running' '' '' 'Cyan' $i $total
         Say ("`n[{0}/{1}] {2}: {3}" -f $i, $total, $verb, $shown) 'Cyan'
         $Error.Clear()
@@ -2703,7 +2757,7 @@ function Invoke-Plan {
         } else {
             try {
                 $script:RunResult = ''
-                if ($undo) { Invoke-TweakRevert $t -ToDefault:([bool]$item.Default) } else { Invoke-TweakApply $t $choiceKey -Remove:([bool]$item.RemoveApps) }
+                if ($undo) { Invoke-TweakRevert $t -ToDefault:([bool]$item.Default) } else { Invoke-TweakApply $t $choiceKey -Remove:([bool]$item.RemoveApps) -Deep $deepIt }
             } catch { $failed = $_.Exception.Message }
         }
         $errs = @($Error | ForEach-Object { $_.Exception.Message } | Select-Object -Unique | Select-Object -First 5)
@@ -2735,13 +2789,13 @@ function Invoke-Plan {
             if ($t.Reboot) { $reboot += $t.Name }
             Emit 'item' $t.Id 'failed' ('Still shows as: ' + $after.Detail) '' 'Yellow' $i $total
         }
-        Emit 'state' $t.Id $after.State $after.Detail '' 'Gray' $i $total ([string]$after.Choice) ([string]$after.Read) (Get-MineText $after.State (Get-Store) $t.Id) ([string]$after.Diff) ([string]$after.Vals) ([bool]$after.AtDef) ([string]$after.Left)
+        Emit 'state' $t.Id $after.State $after.Detail '' 'Gray' $i $total ([string]$after.Choice) ([string]$after.Read) (Get-MineText $after.State (Get-Store) $t.Id) ([string]$after.Diff) ([string]$after.Vals) ([bool]$after.AtDef) ([string]$after.Left) ([string]$after.Deep)
         # a power plan was installed, deleted or made active: which plan is active may have changed, so every plan switch is read again
         if ($t.Plan) {
             foreach ($o in @($script:Catalog | Where-Object { $_.Plan -and $_.Id -ne $t.Id })) {
                 Clear-CacheFor $o
                 $oa = Get-TweakState $o
-                Emit 'state' $o.Id $oa.State $oa.Detail '' 'Gray' $i $total ([string]$oa.Choice) ([string]$oa.Read) (Get-MineText $oa.State (Get-Store) $o.Id) ([string]$oa.Diff) ([string]$oa.Vals) ([bool]$oa.AtDef) ([string]$oa.Left)
+                Emit 'state' $o.Id $oa.State $oa.Detail '' 'Gray' $i $total ([string]$oa.Choice) ([string]$oa.Read) (Get-MineText $oa.State (Get-Store) $o.Id) ([string]$oa.Diff) ([string]$oa.Vals) ([bool]$oa.AtDef) ([string]$oa.Left) ([string]$oa.Deep)
             }
         }
     }
@@ -5763,7 +5817,7 @@ $adv  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
 # PC: a service or scheduled task the PC does not have reads "not on this PC" and is skipped, and the Defender parts are left out where
 # Windows Security (Defender) is not there (pIf).
 Add-Tweak -Id 'remove-telemetry' -Cat $cPriv -Def 'Off' -Preset -Risk 'note' -Name 'Remove Windows Telemetry' `
-    -Desc 'Off (the Windows default): Windows sends diagnostic data, error reports and usage data to Microsoft, apps can use your advertising ID, and the telemetry scheduled tasks and services run. On: all of that is turned off in one go. Each part is only changed where it is on this PC: a service or scheduled task this PC does not have (the Office tasks on a PC without Office, for example) is skipped and the reading says it is not on this PC, and the Defender parts are left out where Windows Security (Defender) is not there. What On changes: Diagnostic data: "Send optional diagnostic data" (Settings > Privacy and security > Diagnostics & feedback) is off, so only required diagnostic data is sent, and the diagnostic data Group Policy is set to Required, so Settings shows it as managed by your organization (Windows Insider builds need optional diagnostic data, so they stop coming while this is on). Windows Error Reporting, the Customer Experience Improvement Program, app inventory collection and remote diagnostic-config downloads are turned off, the device name is kept out of diagnostic data, diagnostic log and dump collection are limited and no extra data is sent with an error report. Feedback: "Feedback frequency" is set to Never, with the policy that hides feedback notifications. Advertising: apps can no longer use your advertising ID and tips and ads are not tailored to your diagnostic data, with the two policies that keep it so for every account. Activity history (the old Timeline) is no longer recorded or uploaded. Inking, typing and speech: the custom inking and typing dictionary, typing insights, "Improve inking and typing" and online speech recognition are off, with the policies that stop handwriting samples and handwriting error reports from being sent and keep online speech recognition off for every account. Voice typing (Win+H) uses online speech recognition, so it does not work while this is on. Websites cannot read your language list, and Start no longer tracks which apps you launch. Device info: Windows no longer downloads device names, pictures and maker apps when you plug in hardware ("No" in System Properties > Hardware > Device Installation Settings, with its policy); drivers still come from Windows Update or your own installer, and a new device may show with a generic icon and name. Defender: automatic sample submission is off, the same as the switch in Windows Security, so Defender asks before it sends a file (the policy earlier Headroom builds wrote for it is removed), and the Defender Core Service''s telemetry and experiments are off by policy. Microsoft recommends leaving those two on, because turning them off can slow how quickly it spots problems such as false alarms; with Tamper Protection on, Windows may refuse them, and the log then says so. Windows Security keeps scanning and updating as normal. Scheduled tasks: the compatibility appraiser and the other Application Experience tasks, the Customer Experience Improvement Program tasks, disk diagnostics, feedback, error reporting, the Autochk proxy, Data Usage and the four Office telemetry agent tasks are disabled (Software Quality Metrics is its own card on the Scheduled tasks page). One of them (StartupAppTask) measures how much each startup app slows down sign-in, so Task Manager''s Startup apps page can show "Not measured" in its Startup impact column. Services: Connected User Experiences and Telemetry (DiagTrack), WAP push message routing, the diagnostics hub collector, Windows Error Reporting, the Inventory and Compatibility Appraisal service and Microsoft Usage and Quality Insights are disabled. Switching it off puts all of it back: the switches Settings has go back on the way Settings does it, the policies are removed, and the tasks and services get back the start types Windows gives them. Reset all puts back the Windows defaults, with the diagnostic data and advertising values this PC had.' `
+    -Desc 'Off (the Windows default): Windows sends diagnostic data, error reports and usage data to Microsoft, apps can use your advertising ID, and the telemetry scheduled tasks and services run. On: all of that is turned off in one go. Each part is only changed where it is on this PC: a service or scheduled task this PC does not have (the Office tasks on a PC without Office, for example) is skipped and the reading says it is not on this PC, and the Defender parts are left out where Windows Security (Defender) is not there. What On changes: Diagnostic data: "Send optional diagnostic data" (Settings > Privacy and security > Diagnostics & feedback) is off, so only required diagnostic data is sent (Windows Insider builds need optional diagnostic data, so they stop coming while this is on). Windows Error Reporting, the Customer Experience Improvement Program, app inventory collection and remote diagnostic-config downloads are turned off, the device name is kept out of diagnostic data, diagnostic log and dump collection are limited and no extra data is sent with an error report. Feedback: "Feedback frequency" is set to Never. Advertising: apps can no longer use your advertising ID and tips and ads are not tailored to your diagnostic data. Activity history (the old Timeline) is no longer recorded or uploaded. Inking, typing and speech: the custom inking and typing dictionary, typing insights, "Improve inking and typing" and online speech recognition are off, with the policies that stop handwriting samples and handwriting error reports from being sent. Voice typing (Win+H) uses online speech recognition, so it does not work while this is on. Websites cannot read your language list, and Start no longer tracks which apps you launch. Device info: Windows no longer downloads device names, pictures and maker apps when you plug in hardware ("No" in System Properties > Hardware > Device Installation Settings); drivers still come from Windows Update or your own installer, and a new device may show with a generic icon and name. Defender: automatic sample submission is off, the same as the switch in Windows Security, so Defender asks before it sends a file (the policy earlier Headroom builds wrote for it is removed), and the Defender Core Service''s telemetry and experiments are off by policy. Microsoft recommends leaving those two on, because turning them off can slow how quickly it spots problems such as false alarms; with Tamper Protection on, Windows may refuse them, and the log then says so. Windows Security keeps scanning and updating as normal. Deeper removal (the checkbox on the card) also sets the six Group Policies that lock those Settings switches: diagnostic data at Required (Settings then shows it as managed by your organization), feedback notifications hidden, the advertising ID and tailored experiences off for every account, online speech recognition off for every account, and device info downloads off. Scheduled tasks: the compatibility appraiser and the other Application Experience tasks, the Customer Experience Improvement Program tasks, disk diagnostics, feedback, error reporting, the Autochk proxy, Data Usage and the four Office telemetry agent tasks are disabled (Software Quality Metrics is its own card on the Scheduled tasks page). One of them (StartupAppTask) measures how much each startup app slows down sign-in, so Task Manager''s Startup apps page can show "Not measured" in its Startup impact column. Services: Connected User Experiences and Telemetry (DiagTrack), WAP push message routing, the diagnostics hub collector, Windows Error Reporting, the Inventory and Compatibility Appraisal service and Microsoft Usage and Quality Insights are disabled. Switching it off puts all of it back: the switches Settings has go back on the way Settings does it, the policies are removed, and the tasks and services get back the start types Windows gives them. Reset all puts back the Windows defaults, with the diagnostic data and advertising values this PC had.' `
     -Parts @(
         # --- diagnostic data (was "Optional diagnostic data", id telemetry) ---
         # "Send optional diagnostic data" off in Settings > Privacy and security > Diagnostics & feedback: the three values that switch writes
@@ -5772,18 +5826,22 @@ Add-Tweak -Id 'remove-telemetry' -Cat $cPriv -Def 'Off' -Preset -Risk 'note' -Na
         pBack 3 (pRegPrev 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\DataCollection' 'MaxTelemetryAllowed' 1)
         pBack 3 (pRegPrev 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Diagnostics\DiagTrack' 'ShowedToastAtLevel' 1)
         # (build 126: was the "reg-diag" box, "Disable in registry")
+        # build 128 (Tyler: "Add it in as a checkbox on the card to click that says deeper removal and if checked it'll do the extras"): the
+        # pLock values of this card are the six Group Policies that lock one of its Settings switches; they are only written with Deeper
+        # removal ticked. The values Windows Settings has no switch for at all (error reporting, CEIP, inventory, dump and log limits,
+        # handwriting sharing) are ordinary parts of the card again (Tyler: "Keep them as they are").
         # the "Allow Diagnostic Data" policy at Required (1); 0 (Security) only works on Enterprise and Education, so 1 is used everywhere
         pLock (pReg "$pol\DataCollection" 'AllowTelemetry' 1)
-        pLock (pReg "$pol\DataCollection" 'AllowDeviceNameInTelemetry' 0)
-        pLock (pReg "$pol\DataCollection" 'DisableOneSettingsDownloads' 1)
-        pLock (pReg "$pol\DataCollection" 'LimitDiagnosticLogCollection' 1)
-        pLock (pReg "$pol\DataCollection" 'LimitDumpCollection' 1)
-        pLock (pReg "$pol\AppCompat" 'AITEnable' 0)
-        pLock (pReg "$pol\AppCompat" 'DisableInventory' 1)
-        pLock (pReg 'HKLM:\SOFTWARE\Policies\Microsoft\SQMClient\Windows' 'CEIPEnable' 0)
-        pLock (pReg "$pol\Windows Error Reporting" 'Disabled' 1)
-        pLock (pReg 'HKLM:\SOFTWARE\Policies\Microsoft\PCHealth\ErrorReporting' 'DoReport' 0)
-        pLock (pReg 'HKCU:\Software\Microsoft\Windows\Windows Error Reporting' 'DontSendAdditionalData' 1)
+        pReg "$pol\DataCollection" 'AllowDeviceNameInTelemetry' 0
+        pReg "$pol\DataCollection" 'DisableOneSettingsDownloads' 1
+        pReg "$pol\DataCollection" 'LimitDiagnosticLogCollection' 1
+        pReg "$pol\DataCollection" 'LimitDumpCollection' 1
+        pReg "$pol\AppCompat" 'AITEnable' 0
+        pReg "$pol\AppCompat" 'DisableInventory' 1
+        pReg 'HKLM:\SOFTWARE\Policies\Microsoft\SQMClient\Windows' 'CEIPEnable' 0
+        pReg "$pol\Windows Error Reporting" 'Disabled' 1
+        pReg 'HKLM:\SOFTWARE\Policies\Microsoft\PCHealth\ErrorReporting' 'DoReport' 0
+        pReg 'HKCU:\Software\Microsoft\Windows\Windows Error Reporting' 'DontSendAdditionalData' 1
         # --- feedback (was "Feedback pop-ups", id feedback): "Feedback frequency" set to Never ---
         pReg 'HKCU:\Software\Microsoft\Siuf\Rules' 'NumberOfSIUFInPeriod' 0
         # "Never" in Settings also removes the period that "Once a day" / "Once a week" / "Always" set (no Headroom build ever wrote it;
@@ -5812,8 +5870,8 @@ Add-Tweak -Id 'remove-telemetry' -Cat $cPriv -Def 'Off' -Preset -Risk 'note' -Na
         pBack 1 (pReg 'HKCU:\Software\Microsoft\input\Settings' 'InsightsEnabled' 0)
         pReg 'HKCU:\Software\Microsoft\Input\TIPC' 'Enabled' 0 1
         # (build 126: was the "reg-handwriting" box, "Disable in registry")
-        pLock (pReg "$pol\TabletPC" 'PreventHandwritingDataSharing' 1)
-        pLock (pReg "$pol\HandwritingErrorReports" 'PreventHandwritingErrorReports' 1)
+        pReg "$pol\TabletPC" 'PreventHandwritingDataSharing' 1
+        pReg "$pol\HandwritingErrorReports" 'PreventHandwritingErrorReports' 1
         # (build 126: was the "reg-inputpers" box, "Disable in registry")
         pLock (pReg 'HKLM:\SOFTWARE\Policies\Microsoft\InputPersonalization' 'AllowInputPersonalization' 0)
         # --- language list sharing and app tracking (was id tracking) ---
@@ -5859,7 +5917,7 @@ Add-Tweak -Id 'remove-telemetry' -Cat $cPriv -Def 'Off' -Preset -Risk 'note' -Na
     )
 
 Add-Tweak -Id 'location' -Cat $cPriv -Inv -Def 'On' -Name 'Location services' `
-    -Desc 'On: Windows can tell apps where you are (the switches in Settings still decide per app). Off: "Location services" in Settings > Privacy and security > Location is off for the whole PC, the same as switching it off there. Off also sets three Group Policy values: "Turn off location" (Location services in Settings stays off and shows as managed by your organization), the Windows location provider and location scripting, so apps cannot get a location from Windows. Switching it back on, and Reset all, remove them again. The Geolocation service (Services) is a separate setting. Weather, Maps and "find my device" no longer know where you are. "Set time zone automatically" in Settings also stops working (it is greyed out while location is off), so the clock will not follow you to a new time zone by itself.' `
+    -Desc 'On: Windows can tell apps where you are (the switches in Settings still decide per app). Off: "Location services" in Settings > Privacy and security > Location is off for the whole PC, the same as switching it off there. With Deeper removal ticked, off also sets three Group Policy values: "Turn off location" (Location services in Settings stays off and shows as managed by your organization), the Windows location provider and location scripting, so apps cannot get a location from Windows. Switching it back on, and Reset all, remove them again. The Geolocation service (Services) is a separate setting. Weather, Maps and "find my device" no longer know where you are. "Set time zone automatically" in Settings also stops working (it is greyed out while location is off), so the clock will not follow you to a new time zone by itself.' `
     -Parts @(
         pReg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location' 'Value' 'Deny' 'Allow' 'String'
         # (build 126: was the "reg-location" box, "Disable in registry")
@@ -5919,7 +5977,7 @@ Add-Tweak -Id 'perm-passkeys' -Cat $cPriv -Inv -Def 'On' -Risk 'note' -Name 'App
     )
 
 Add-Tweak -Id 'find-my-device' -Cat $cPriv -Inv -Def 'Depends on the PC' -Name 'Find my device' `
-    -Desc 'On: Find my device is left as it is. When it is on in Settings > Privacy and security > Find my device, this PC and its location are registered with your Microsoft account so you can locate it from account.microsoft.com/devices. Off: that switch is turned off, the same as in Settings, so the PC is no longer registered. Location services are a separate setting. Off also sets the "Turn On/Off Find My Device" Group Policy to off (AllowFindMyDevice = 0), so Settings shows the switch as managed by your organization. Switching it back on turns the switch on and removes the policy; Reset all removes it too.' `
+    -Desc 'On: Find my device is left as it is. When it is on in Settings > Privacy and security > Find my device, this PC and its location are registered with your Microsoft account so you can locate it from account.microsoft.com/devices. Off: that switch is turned off, the same as in Settings, so the PC is no longer registered. Location services are a separate setting. With Deeper removal ticked, off also sets the "Turn On/Off Find My Device" Group Policy to off (AllowFindMyDevice = 0), so Settings shows the switch as managed by your organization. Switching it back on turns the switch on and removes the policy; Reset all removes it too.' `
     -Parts @(
         # the "Find my device" switch in Settings > Privacy and security > Find my device
         pReg 'HKLM:\SOFTWARE\Microsoft\MdmCommon\SettingValues' 'LocationSyncEnabled' 0 1
@@ -5939,7 +5997,7 @@ Add-Tweak -Id 'bgapps' -Cat $cPriv -Inv -Def 'On' -Preset -Risk 'note' -Name 'St
     )
 
 Add-Tweak -Id 'clipboard-history' -Cat $cPriv -Inv -Def 'Off' -Preset -Name 'Clipboard history (Win+V)' `
-    -Desc 'On: clipboard history is on, and Win+V shows your list. Off: it is off, so no list is kept and Win+V shows no history. This is the "Clipboard history" switch in Settings > System > Clipboard, and it works the same way. Windows ships it off, and a PC where it was never switched on shows as off here too. Normal copy and paste (Ctrl+C, Ctrl+V) is not affected. "Clipboard history across your devices" is its own setting. Off also sets the "Allow Clipboard History" Group Policy to off (AllowClipboardHistory = 0), so clipboard history cannot be turned on and Settings shows the switch as managed by your organization; where the switch is off but the policy is not set yet, the card shows off and Apply all sets it. Switching it back on turns the switch on and removes the policy. Reset all removes the policy and leaves the switch off, as Windows ships it.' `
+    -Desc 'On: clipboard history is on, and Win+V shows your list. Off: it is off, so no list is kept and Win+V shows no history. This is the "Clipboard history" switch in Settings > System > Clipboard, and it works the same way. Windows ships it off, and a PC where it was never switched on shows as off here too. Normal copy and paste (Ctrl+C, Ctrl+V) is not affected. "Clipboard history across your devices" is its own setting. With Deeper removal ticked, off also sets the "Allow Clipboard History" Group Policy to off (AllowClipboardHistory = 0), so clipboard history cannot be turned on and Settings shows the switch as managed by your organization. Switching it back on turns the switch on and removes the policy. Reset all removes the policy and leaves the switch off, as Windows ships it.' `
     -Parts @(
         # the "Clipboard history" switch in Settings > System > Clipboard (off writes 0; Windows sets no value until it is first changed)
         pBack 1 (pReg 'HKCU:\Software\Microsoft\Clipboard' 'EnableClipboardHistory' 0) -NoneApplied
@@ -5958,7 +6016,7 @@ Add-Tweak -Id 'settingsync' -Cat $cCloud -Inv -Def 'On' -Name 'Settings sync wit
     )
 
 Add-Tweak -Id 'clipboard' -Cat $cCloud -Inv -Def 'Off' -Name 'Clipboard history across your devices' `
-    -Desc 'On: your clipboard history is shared with your other devices that use the same Microsoft account. Off: nothing is shared. This is the "Clipboard history across your devices" switch in Settings > System > Clipboard, and it works the same way. Windows ships it off, and a PC where it was never switched on shows as off here too. Clipboard history (Win+V) itself is not affected. Off also sets the "Allow Clipboard synchronization across devices" Group Policy to off (AllowCrossDeviceClipboard = 0), so the clipboard is never shared and Settings shows the switch as managed by your organization; where the switch is off but the policy is not set yet, the card shows off and Apply all sets it. Switching it back on turns the switch on and removes the policy. Reset all removes the policy and leaves the switch off, as Windows ships it.' `
+    -Desc 'On: your clipboard history is shared with your other devices that use the same Microsoft account. Off: nothing is shared. This is the "Clipboard history across your devices" switch in Settings > System > Clipboard, and it works the same way. Windows ships it off, and a PC where it was never switched on shows as off here too. Clipboard history (Win+V) itself is not affected. With Deeper removal ticked, off also sets the "Allow Clipboard synchronization across devices" Group Policy to off (AllowCrossDeviceClipboard = 0), so the clipboard is never shared and Settings shows the switch as managed by your organization. Switching it back on turns the switch on and removes the policy. Reset all removes the policy and leaves the switch off, as Windows ships it.' `
     -Parts @(
         # the "Clipboard history across your devices" switch in Settings > System > Clipboard (off writes 0; Windows sets no value until
         # it is first changed)
@@ -5969,7 +6027,7 @@ Add-Tweak -Id 'clipboard' -Cat $cCloud -Inv -Def 'Off' -Name 'Clipboard history 
     )
 
 Add-Tweak -Id 'crossdevice' -Cat $cCloud -Inv -Def 'On' -Name 'Nearby sharing and Share across devices' `
-    -Desc 'On: "Share across devices" is on for your own devices ("My devices only", the Windows default), and Nearby sharing is the way this PC had it (Windows ships Nearby sharing off). Off: both switches are off, the same as in Settings (System > Nearby sharing, and Apps > Advanced app settings > Share across devices). Switching it back on, and Reset all, never turn Nearby sharing on by themselves: it goes back to what this PC had before Headroom changed it, or off. The Connected Devices Platform service that powers them is a separate setting on the Services page. Off also sets the "Continue experiences on this device" Group Policy to off (EnableCdp = 0), so this PC cannot be found by your other devices and takes no part in cross-device experiences, and Settings shows those switches as managed by your organization. Switching it back on, and Reset all, remove it again.' `
+    -Desc 'On: "Share across devices" is on for your own devices ("My devices only", the Windows default), and Nearby sharing is the way this PC had it (Windows ships Nearby sharing off). Off: both switches are off, the same as in Settings (System > Nearby sharing, and Apps > Advanced app settings > Share across devices). Switching it back on, and Reset all, never turn Nearby sharing on by themselves: it goes back to what this PC had before Headroom changed it, or off. The Connected Devices Platform service that powers them is a separate setting on the Services page. With Deeper removal ticked, off also sets the "Continue experiences on this device" Group Policy to off (EnableCdp = 0), so this PC cannot be found by your other devices and takes no part in cross-device experiences, and Settings shows those switches as managed by your organization. Switching it back on, and Reset all, remove it again.' `
     -Parts @(
         pReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CDP' 'CdpSessionUserAuthzPolicy' 0 1
         # Nearby sharing: 0 off (the Windows default), 1 my devices only, 2 everyone nearby. Build 124: undo puts back what the PC had, else 0;
@@ -5981,7 +6039,7 @@ Add-Tweak -Id 'crossdevice' -Cat $cCloud -Inv -Def 'On' -Name 'Nearby sharing an
     )
 
 Add-Tweak -Id 'resume' -Cat $cCloud -Inv -Def 'On' -Name 'Resume apps from your phone' `
-    -Desc 'On: when you use an app on your phone (OneDrive files, Spotify and others), Windows can offer to carry on with it on this PC, with a notice. Off: the two Resume switches under Settings > Apps > Resume are off. Off also sets the value Windows keeps for its DisableCrossDeviceResume policy to 1, so Resume is off for every account on this PC (only where Windows has that policy; on a PC without it nothing is written). Undo (switching it back on) turns both switches on, the same as in Settings, and sets that value back to 0 (Resume allowed, the Windows default); Reset all puts back the switch values this PC had and sets it to 0.' `
+    -Desc 'On: when you use an app on your phone (OneDrive files, Spotify and others), Windows can offer to carry on with it on this PC, with a notice. Off: the two Resume switches under Settings > Apps > Resume are off. With Deeper removal ticked, off also sets the value Windows keeps for its DisableCrossDeviceResume policy to 1, so Resume is off for every account on this PC (only where Windows has that policy; on a PC without it nothing is written). Undo (switching it back on) turns both switches on, the same as in Settings, and sets that value back to 0 (Resume allowed, the Windows default); Reset all puts back the switch values this PC had and sets it to 0.' `
     -Parts @(
         pBack 1 (pRegPrev 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CrossDeviceResume\Configuration' 'IsResumeAllowed' 0)
         pBack 1 (pRegPrev 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CrossDeviceResume\Configuration' 'IsOneDriveResumeAllowed' 0)
@@ -6013,7 +6071,7 @@ Add-Tweak -Id 'onedrive-remove' -Cat $cCloud -Inv -Def 'On' -OneWay -Risk 'note'
     )
 
 Add-Tweak -Id 'deliveryopt' -Cat $cCloud -Inv -Def 'On' -Name 'Windows Update peer-to-peer sharing' `
-    -Desc 'On: Windows can fetch updates from other PCs and share them with other PCs (the Windows default). That is Delivery Optimization; the sharing can reach PCs on your network or on the internet. Off: the "Allow downloads from other PCs" switch in Settings > Windows Update > Advanced options > Delivery Optimization is off, so updates come only from Microsoft and are not uploaded to other PCs (that value belongs to the Delivery Optimization service account; if Windows refuses the change on this PC, the setting says so and you can switch it off in Settings). The Delivery Optimization service is a separate setting on the Services page. Off also sets the Delivery Optimization "Download Mode" Group Policy to HTTP only (DODownloadMode = 0), so updates are never shared with other PCs and Settings shows the switch as managed by your organization. Switching it back on, and Reset all, remove it again.' `
+    -Desc 'On: Windows can fetch updates from other PCs and share them with other PCs (the Windows default). That is Delivery Optimization; the sharing can reach PCs on your network or on the internet. Off: the "Allow downloads from other PCs" switch in Settings > Windows Update > Advanced options > Delivery Optimization is off, so updates come only from Microsoft and are not uploaded to other PCs (that value belongs to the Delivery Optimization service account; if Windows refuses the change on this PC, the setting says so and you can switch it off in Settings). The Delivery Optimization service is a separate setting on the Services page. With Deeper removal ticked, off also sets the Delivery Optimization "Download Mode" Group Policy to HTTP only (DODownloadMode = 0), so updates are never shared with other PCs and Settings shows the switch as managed by your organization. Switching it back on, and Reset all, remove it again.' `
     -Parts @(
         pReg 'Registry::HKEY_USERS\S-1-5-20\Software\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings' 'DownloadMode' 0
         # (build 126: was the "reg-deliveryopt" box, "Disable in registry")
@@ -6034,7 +6092,7 @@ Add-Tweak -Id 'task-maps' -Cat $cCloud -Inv -Def 'On' -Name 'Automatic offline m
 
 # -------------------------------------------------------------- Remote --------
 Add-Tweak -Id 'rdp' -Cat $cRemote -Inv -Def 'Off' -Name 'Remote Desktop' `
-    -Desc 'On: Remote Desktop is on, the same as turning on the switch in Settings > System > Remote Desktop: other PCs can connect to this one with Remote Desktop (with your account and password), and its firewall rules are on. Off: that switch is off and the firewall rules are switched off, so nobody can connect to this PC with Remote Desktop. Windows ships Remote Desktop off; Reset all puts that back (the switch off, the firewall rules as Windows ships them) and never turns Remote Desktop on. The Remote Desktop services are a separate setting on the Services page: while they are disabled, nobody can connect even with this switch on. Off also sets the "Allow users to connect remotely by using Remote Desktop Services" Group Policy to off (fDenyTSConnections = 1), so nobody can connect whatever the switch in Settings says, and Settings shows the switch as managed by your organization; where the switch is off but the policy is not set yet, the card shows off and Apply all sets it. Switching it back on, and Reset all, remove it again.' `
+    -Desc 'On: Remote Desktop is on, the same as turning on the switch in Settings > System > Remote Desktop: other PCs can connect to this one with Remote Desktop (with your account and password), and its firewall rules are on. Off: that switch is off and the firewall rules are switched off, so nobody can connect to this PC with Remote Desktop. Windows ships Remote Desktop off; Reset all puts that back (the switch off, the firewall rules as Windows ships them) and never turns Remote Desktop on. The Remote Desktop services are a separate setting on the Services page: while they are disabled, nobody can connect even with this switch on. With Deeper removal ticked, off also sets the "Allow users to connect remotely by using Remote Desktop Services" Group Policy to off (fDenyTSConnections = 1), so nobody can connect whatever the switch in Settings says, and Settings shows the switch as managed by your organization. Switching it back on, and Reset all, remove it again.' `
     -Parts @(
         # the "Remote Desktop" switch in Settings > System > Remote Desktop (Windows ships it off: 1, and no value is off too)
         pBack 0 (pReg 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' 'fDenyTSConnections' 1 1) -NoneApplied
@@ -6044,7 +6102,7 @@ Add-Tweak -Id 'rdp' -Cat $cRemote -Inv -Def 'Off' -Name 'Remote Desktop' `
     )
 
 Add-Tweak -Id 'remote-assist' -Cat $cRemote -Inv -Def 'On' -Name 'Remote Assistance' `
-    -Desc 'On: "Allow Remote Assistance connections to this computer" is left as Windows has it (allowed). Off: that box is cleared, the same as in System Properties > Remote, which also switches off its firewall rules. Off also sets the "Configure Solicited Remote Assistance" Group Policy to off (fAllowToGetHelp = 0), so nobody can be invited to help with Remote Assistance and that box shows as managed; switching it back on, and Reset all, remove it again. Quick Assist is a separate app and is not affected. The other values earlier builds wrote (fAllowFullControl, and the two old Terminal Server values) are 0, which only keeps things off, so they are left as they are: nothing is ever set to allow. Switching it back on allows it again.' `
+    -Desc 'On: "Allow Remote Assistance connections to this computer" is left as Windows has it (allowed). Off: that box is cleared, the same as in System Properties > Remote, which also switches off its firewall rules. With Deeper removal ticked, off also sets the "Configure Solicited Remote Assistance" Group Policy to off (fAllowToGetHelp = 0), so nobody can be invited to help with Remote Assistance and that box shows as managed; switching it back on, and Reset all, remove it again. Quick Assist is a separate app and is not affected. The other values earlier builds wrote (fAllowFullControl, and the two old Terminal Server values) are 0, which only keeps things off, so they are left as they are: nothing is ever set to allow. Switching it back on allows it again.' `
     -Parts @(
         # what clearing "Allow Remote Assistance connections to this computer" in System Properties > Remote does: this value and the firewall rules
         pReg 'HKLM:\SYSTEM\CurrentControlSet\Control\Remote Assistance' 'fAllowToGetHelp' 0 1
@@ -6088,7 +6146,7 @@ Add-Tweak -Id 'remote-mgmt' -Cat $cRemote -Inv -Def 'On' -Name 'Other remote man
 # ---------------------------------------------------------------- VPN ---------
 # ------------------------------------------------------------- Sharing --------
 Add-Tweak -Id 'fileshare' -Cat $cShare -Inv -Def 'On' -Preset -Risk 'note' -Name 'File and printer sharing' `
-    -Desc 'On: file and printer sharing is as Windows has it: the "File and printer sharing" switches in Settings > Network & internet > Advanced network settings > Advanced sharing settings decide, and their firewall rules are as Windows ships them. Off: those switches are off for every kind of network, the same as switching them off there: the File and Printer Sharing firewall rules are switched off, so other PCs cannot reach files or printers on this PC. You can still open shares on a NAS or other PCs. Off also sets AutoShareWks = 0, so Windows no longer creates the hidden administrative shares C$ and ADMIN$ (from the next time the Server service starts, after a restart); switching it back on, and Reset all, remove that value again. The Server service and the adapter binding are separate settings (on the Services page, and "File sharing on network adapters" on this page).' `
+    -Desc 'On: file and printer sharing is as Windows has it: the "File and printer sharing" switches in Settings > Network & internet > Advanced network settings > Advanced sharing settings decide, and their firewall rules are as Windows ships them. Off: those switches are off for every kind of network, the same as switching them off there: the File and Printer Sharing firewall rules are switched off, so other PCs cannot reach files or printers on this PC. You can still open shares on a NAS or other PCs. With Deeper removal ticked, off also sets AutoShareWks = 0, so Windows no longer creates the hidden administrative shares C$ and ADMIN$ (from the next time the Server service starts, after a restart); switching it back on, and Reset all, remove that value again. The Server service and the adapter binding are separate settings (on the Services page, and "File sharing on network adapters" on this page).' `
     -Parts @(
         pFw 'File and Printer Sharing'
         # (build 126: was the "reg-adminshares" box, "Disable in registry")
@@ -6212,7 +6270,7 @@ try { Add-StartupTweaks } catch { }
 
 # ---------------------------------------------------------------- Gaming ------
 Add-Tweak -Id 'gamedvr' -Cat $cGame -Inv -Def 'Off' -Preset -Name '"Record what happened"' `
-    -Desc 'On: Game Bar records the last moments of your games in the background, so you can save a clip of what just happened. Off: it does not, which can save frames. This is the "Record what happened" switch in Settings > Gaming > Captures, and it works the same way. Windows ships it off, and a PC where it was never switched on shows as off here too; Reset all leaves it off. "Allow your controller to open Game Bar" is its own setting, Off also sets the "Enables or disables Windows Game Recording and Broadcasting" Group Policy to off (AllowGameDVR = 0), so Game Bar cannot record or broadcast your games, sets GameDVR_Enabled and AppCaptureEnabled to 0 (two more capture switches that Game Bar on Windows 11 still reads), hides the Game Bar start-up tip and turns off Game Bar''s presence writer, a background helper that tells Game Bar which game is running (Windows protects that value on some builds; there it is left as it is). Where the switch is off but those are not written yet, the card shows off and Apply all writes them. Switching it back on, and Reset all, put all of that back as Windows has it. Windows Game Mode is not affected.' `
+    -Desc 'On: Game Bar records the last moments of your games in the background, so you can save a clip of what just happened. Off: it does not, which can save frames. This is the "Record what happened" switch in Settings > Gaming > Captures, and it works the same way. Windows ships it off, and a PC where it was never switched on shows as off here too; Reset all leaves it off. "Allow your controller to open Game Bar" is its own setting. With Deeper removal ticked, off also sets the "Enables or disables Windows Game Recording and Broadcasting" Group Policy to off (AllowGameDVR = 0), so Game Bar cannot record or broadcast your games, sets GameDVR_Enabled and AppCaptureEnabled to 0 (two more capture switches that Game Bar on Windows 11 still reads), hides the Game Bar start-up tip and turns off Game Bar''s presence writer, a background helper that tells Game Bar which game is running (Windows protects that value on some builds; there it is left as it is). Switching it back on, and Reset all, put all of that back as Windows has it. Windows Game Mode is not affected.' `
     -Parts @(
         # "Record what happened" in Settings > Gaming > Captures (Windows ships it off: no value is off)
         pBack 1 (pReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR' 'HistoricalCaptureEnabled' 0) -NoneApplied
@@ -6495,7 +6553,7 @@ $acAsk = 'Do you play FACEIT or Valorant?' + "`r`n" + "`r`n" + `
     'If you play on either, answer No: the setting stays off and nothing is changed. You can apply it later from the window.'
 Add-Tweak -Id 'vbs' -Cat $cSec -Inv -Def 'Depends on the PC' -Reboot -Risk 'security' -Name 'Memory Integrity' `
     -Ask $acAsk -AskTitle $acTitle -AskGroup 'anticheat' `
-    -Desc 'On: Memory Integrity (Windows Security > Device security > Core isolation) is left to Windows: new Windows 11 installs on capable hardware usually have it on. Off: it is off, the same as turning that switch off. That can give a few percent more FPS in some games, but it removes protection against kernel-level malware. Off also turns off Virtualization-Based Security and Credential Guard (EnableVirtualizationBasedSecurity = 0, LsaCfgFlags = 0; Windows Security has no switch for these). Anti-cheat warning: Riot Vanguard can ask for Memory Integrity and FACEIT requires Virtualization-Based Security, so leave this on if you play those games - you are asked about it before it is applied. Switching it back on puts back the value this PC had before Headroom changed it. It does not force Memory Integrity on the way the switch in Windows Security does: Windows Security first checks your drivers, and turning it on from the registry would skip that check, which can stop a PC with a driver that does not support it from starting. To turn it on yourself, use Windows Security > Device security > Core isolation. Switching it back on, and Reset all, put back the VBS and Credential Guard values this PC had before Headroom changed them; a value that was not there is removed again. Either way it needs a restart.' `
+    -Desc 'On: Memory Integrity (Windows Security > Device security > Core isolation) is left to Windows: new Windows 11 installs on capable hardware usually have it on. Off: it is off, the same as turning that switch off. That can give a few percent more FPS in some games, but it removes protection against kernel-level malware. With Deeper removal ticked, off also turns off Virtualization-Based Security and Credential Guard (EnableVirtualizationBasedSecurity = 0, LsaCfgFlags = 0; Windows Security has no switch for these). Anti-cheat warning: Riot Vanguard can ask for Memory Integrity and FACEIT requires Virtualization-Based Security, so leave this on if you play those games - you are asked about it before it is applied. Switching it back on puts back the value this PC had before Headroom changed it. It does not force Memory Integrity on the way the switch in Windows Security does: Windows Security first checks your drivers, and turning it on from the registry would skip that check, which can stop a PC with a driver that does not support it from starting. To turn it on yourself, use Windows Security > Device security > Core isolation. Switching it back on, and Reset all, put back the VBS and Credential Guard values this PC had before Headroom changed them; a value that was not there is removed again. Either way it needs a restart.' `
     -Parts @(
         # build 127: with no value, what Windows reports decides (Get-HvciWindows): never switched on reads off, as in Windows Security
         pMissing 'Get-HvciWindows' (pRegPrev "$dg\Scenarios\HypervisorEnforcedCodeIntegrity" 'Enabled' 0)
@@ -6960,7 +7018,7 @@ Add-Tweak -Id 'taskbar-endtask' -Cat $cLook -Def 'Off' -Preset -Name 'End task i
     )
 
 Add-Tweak -Id 'taskbar-clutter' -Cat $cLook -Inv -Def 'On' -Preset -Explorer -Name 'Widgets and Chat taskbar buttons' `
-    -Desc 'On: the Widgets and Chat / Teams buttons show on the taskbar (the Windows default). Off: both switches in Settings > Personalization > Taskbar are off, the same as in Settings. Windows protects the Widgets switch on newer Windows 11 builds and refuses a change from a script: so off also turns the Widgets feed off by Group Policy (AllowNewsAndInterests = 0): the Widgets button and board are gone even there, and Settings shows the Widgets switch as managed. It also sets the Chat icon policy to off (ChatIcon = 3; Chat is gone from Windows 11 23H2 and later, where it does nothing). Switching it back on, and Reset all, remove both policies.' `
+    -Desc 'On: the Widgets and Chat / Teams buttons show on the taskbar (the Windows default). Off: both switches in Settings > Personalization > Taskbar are off, the same as in Settings. Windows protects the Widgets switch on newer Windows 11 builds and refuses a change from a script, and Headroom cannot read from that switch that Widgets are still on. With Deeper removal ticked, off also turns the Widgets feed off by Group Policy (AllowNewsAndInterests = 0), which works on every build: the Widgets button and board are gone, and Settings shows the Widgets switch as managed. It also sets the Chat icon policy to off (ChatIcon = 3; Chat is gone from Windows 11 23H2 and later, where it does nothing). Where neither switch value can be read on this PC (Widgets never switched off, and no Chat), the two policies are this card's switch: switching it off writes them, and the card has no checkbox until then. Switching it back on, and Reset all, remove both policies.' `
     -Parts @(
         pRegSoft $adv 'TaskbarDa' 0 1
         # build 127: Chat is gone from Windows 11 23H2 and later, so TaskbarMn is usually not there: it is still written, but it never
@@ -7046,7 +7104,7 @@ Add-Tweak -Id 'menu-delay' -Cat $cLook -Inv -Def 'On' -Name 'Menu open delay' `
     )
 
 Add-Tweak -Id 'notifications' -Cat $cLook -Inv -Def 'On' -Preset -Explorer -Risk 'note' -Name 'Notifications and notification centre' `
-    -Desc 'On: apps, games and Windows can show toast pop-ups (the Windows default). Off: the "Notifications" switch in Settings > System > Notifications is off, so no toast pop-ups appear. The notification centre and calendar flyout still open, and Windows Security pop-ups may be hidden too, so look at its status page now and then. The push notification services stay as they are. Off also sets the "Turn off toast notifications" Group Policy for your account (NoToastApplicationNotification = 1), so no app can show toast pop-ups whatever the switch in Settings says; switching it back on, and Reset all, remove it again. Build 122 no longer switches the notification centre off by policy; that policy is removed.' `
+    -Desc 'On: apps, games and Windows can show toast pop-ups (the Windows default). Off: the "Notifications" switch in Settings > System > Notifications is off, so no toast pop-ups appear. The notification centre and calendar flyout still open, and Windows Security pop-ups may be hidden too, so look at its status page now and then. The push notification services stay as they are. With Deeper removal ticked, off also sets the "Turn off toast notifications" Group Policy for your account (NoToastApplicationNotification = 1), so no app can show toast pop-ups whatever the switch in Settings says; switching it back on, and Reset all, remove it again. Build 122 no longer switches the notification centre off by policy; that policy is removed.' `
     -Parts @(
         # the "Notifications" switch in Settings > System > Notifications
         pReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications' 'ToastEnabled' 0 1
@@ -7103,7 +7161,7 @@ Add-Tweak -Id 'nav-gallery' -Cat $cExplorer -Inv -Def 'On' -Preset -Explorer -Na
 
 $cdm = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
 Add-Tweak -Id 'suggestions' -Cat $cLook -Inv -Def 'On' -Preset -Name 'Tips and suggestions from Windows' `
-    -Desc 'On: Windows shows tips and suggestions on the lock screen, in Start and in Settings, the welcome experience after updates, ways to finish setting up the PC, account notifications in Start and Settings, Phone Link suggestions, "Suggested" pop-ups and Windows Backup reminders (the Windows default). Off: the switches for all of those are off, the same as in Settings (Personalization > Lock screen and Start, System > Notifications, Privacy and security > General, Bluetooth & devices > Mobile devices), and so is "Show sync provider notifications" in File Explorer''s options. Off also sets the content-delivery values that have no switch in Settings to 0, so Windows does not install sponsored and suggested apps by itself or deliver promoted content (content delivery, pre-installed, OEM and silently installed apps, the soft-landing tips and subscribed content), and sets the "Allow Online Tips" Group Policy to off (AllowOnlineTips = 0), so the Settings app does not fetch online tips. On Enterprise and Education the consumer-features and "Do not show Windows tips" policies are set too; other editions ignore them, so they are left out there. Switching it back on, and Reset all, put all of that back as Windows has it. Because the content delivery switch is off (ContentDeliveryAllowed = 0), Windows Spotlight pictures on the lock screen stop too: choose Picture or Slideshow under Personalization > Lock screen. The Spotlight policy that earlier builds wrote is removed, and so are the three Windows 10 values for Start and Timeline suggestions that earlier builds set to 0 (SystemPaneSuggestionsEnabled, SubscribedContent-338388Enabled and SubscribedContent-353698Enabled), where they still are 0: Windows 11 does not use them.' `
+    -Desc 'On: Windows shows tips and suggestions on the lock screen, in Start and in Settings, the welcome experience after updates, ways to finish setting up the PC, account notifications in Start and Settings, Phone Link suggestions, "Suggested" pop-ups and Windows Backup reminders (the Windows default). Off: the switches for all of those are off, the same as in Settings (Personalization > Lock screen and Start, System > Notifications, Privacy and security > General, Bluetooth & devices > Mobile devices), and so is "Show sync provider notifications" in File Explorer''s options. With Deeper removal ticked, off also sets the content-delivery values that have no switch in Settings to 0, so Windows does not install sponsored and suggested apps by itself or deliver promoted content (content delivery, pre-installed, OEM and silently installed apps, the soft-landing tips and subscribed content), and sets the "Allow Online Tips" Group Policy to off (AllowOnlineTips = 0), so the Settings app does not fetch online tips. On Enterprise and Education the consumer-features and "Do not show Windows tips" policies are set too; other editions ignore them, so they are left out there. Switching it back on, and Reset all, put all of that back as Windows has it. With Deeper removal, the content delivery switch is off too (ContentDeliveryAllowed = 0), so Windows Spotlight pictures on the lock screen stop as well: choose Picture or Slideshow under Personalization > Lock screen. The Spotlight policy that earlier builds wrote is removed, and so are the three Windows 10 values for Start and Timeline suggestions that earlier builds set to 0 (SystemPaneSuggestionsEnabled, SubscribedContent-338388Enabled and SubscribedContent-353698Enabled), where they still are 0: Windows 11 does not use them.' `
     -Parts @(
         pReg $cdm 'SubscribedContent-310093Enabled' 0 1
         pReg $cdm 'SubscribedContent-338387Enabled' 0 1
@@ -7148,7 +7206,7 @@ Add-Tweak -Id 'suggestions' -Cat $cLook -Inv -Def 'On' -Preset -Name 'Tips and s
 $wsch = "$pol\Windows Search"
 $ssm  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\SearchSettings'
 Add-Tweak -Id 'search-web' -Cat $cLook -Inv -Def 'On' -Preset -Name 'Search history, highlights, cloud search' `
-    -Desc 'On: Start search uses search highlights, the search history on this device, cloud search in your Microsoft and work accounts, and web and Microsoft Store suggestions (the Windows default). Off: those switches under Settings > Privacy & security > Search permissions are off, the same as in Settings: search highlights, search history on this device, cloud content search for both kinds of account, and both "Show suggested search results" switches (Web searches and Microsoft Store). Off also turns off, by Group Policy, Bing web results and search box suggestions in Start, cloud search of your Microsoft and work accounts (the "Cloud content search" switches in Settings then show as managed by your organization), location use in search and, on Enterprise and Education, connected web search. Switching it back on, and Reset all, put all of that back as Windows has it. Two values that earlier builds set are removed where they still have that value: BingSearchEnabled = 0 (a Windows 10 switch that Windows 11 Settings does not have; the search box suggestions policy above does that job) and the Cortana policy AllowCortana = 0 (Cortana has been retired).' `
+    -Desc 'On: Start search uses search highlights, the search history on this device, cloud search in your Microsoft and work accounts, and web and Microsoft Store suggestions (the Windows default). Off: those switches under Settings > Privacy & security > Search permissions are off, the same as in Settings: search highlights, search history on this device, cloud content search for both kinds of account, and both "Show suggested search results" switches (Web searches and Microsoft Store). With Deeper removal ticked, off also turns off, by Group Policy, Bing web results and search box suggestions in Start, cloud search of your Microsoft and work accounts (the "Cloud content search" switches in Settings then show as managed by your organization), location use in search and, on Enterprise and Education, connected web search. Switching it back on, and Reset all, put all of that back as Windows has it. Two values that earlier builds set are removed where they still have that value: BingSearchEnabled = 0 (a Windows 10 switch that Windows 11 Settings does not have; the "Show suggested search results" switch, and with Deeper removal the search box suggestions policy, do that job) and the Cortana policy AllowCortana = 0 (Cortana has been retired).' `
     -Parts @(
         pReg $ssm 'IsDeviceSearchHistoryEnabled' 0 1
         pReg $ssm 'IsMSACloudSearchEnabled' 0 1
@@ -7196,15 +7254,16 @@ Add-Tweak -Id 'window-shake' -Cat $cLook -Inv -Def 'Off' -Explorer -Name 'Title 
 $paintPol = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint'
 $chrome = 'HKLM:\SOFTWARE\Policies\Google\Chrome'
 Add-Tweak -Id 'remove-ai' -Cat $cAi -Def 'Off' -Preset -Reboot -Explorer -Risk 'note' -Name 'Remove Windows AI' `
-    -Desc 'Off (the Windows default): Copilot, Recall and the other AI features of Windows, Microsoft Edge and Google Chrome are left as Windows and the browsers have them. On: they are turned off in one go. Each part is only changed where it is on this PC: the Edge, Chrome, Notepad and Paint parts are left out when that app is not installed, the Recall feature and the AI Components Host service are skipped where Windows does not have them, the experimental agentic switch is only held off on the Windows builds that have it, and an app that is not installed is nothing to remove. What On changes: Copilot: the taskbar button is hidden (the Copilot switch in Settings > Personalization > Taskbar), the old Windows Copilot side panel is off by policy for the PC and for your account (Microsoft has marked that policy as deprecated), and the value Windows keeps for whether this account may use Copilot is set to 0. Recall, Click to Do and AI analysis of your data are off by policy (with TurnOffSavingSnapshots as well; Microsoft does not list it, so Windows may ignore it), and on Enterprise and Education the AI search in Settings too. On Copilot+ PCs the Recall optional feature is removed, and the Windows AI Components Host service (WSAIFabricSvc) is set to Manual, so it no longer starts with Windows but can still start when something needs it. It is not disabled: since the July 2026 updates, a disabled AI Components Host has been reported to leave the taskbar and tray icons missing. Notepad''s AI features (Rewrite, Summarize, Write) and Paint''s Image Creator, Cocreator, Generative Fill, Generative erase and Remove background are off by policy. Microsoft does not document the last two, so Paint may still show them, and a few Windows builds have refused to start Paint while Image Creator is blocked; if that happens, switch this off and restart. Apps can no longer use Windows'' generative AI or its text and image generation (both app permissions in Settings > Privacy and security are Deny for every account, and the generative AI Group Policy is Force Deny, so Settings shows that switch as managed by your organization); a value earlier builds wrote under a name Microsoft documents no policy for (LetAppsAccessSystemAIModels) is removed. Voice activation: no app can be started by a spoken wake word ("Hey Copilot", the old "Hey Cortana"), also not from the lock screen, with the two policies that keep it so. Voice typing and the microphone in games and chat programs are not meant to be affected, and the Agent Activation Runtime service keeps its own card on the Services page. The AI components page is hidden in Settings (only that page is added to the list of hidden pages; if Settings is limited to a "showonly" list of pages it is left alone), and experimental agentic features are held off (Enabled = 0 under HKLM\SYSTEM\CurrentControlSet\Services\IsoEnvBroker). On Enterprise and Education the Microsoft account and Copilot subscription cards on the Settings home page and cloud-optimized content are hidden too; Home and Pro ignore those two policies, so they are left out there. Microsoft Edge: the sidebar, Copilot''s access to page content, the Microsoft 365 Copilot icon, the shopping assistant, recommendations, Rewrite, AI history search, AI themes, the Bing chat and Copilot entries on the new tab page, browsing with Copilot, sharing history with Microsoft 365 Copilot Search, tab group name suggestions and the built-in AI interfaces for websites are off, and Edge stops downloading its local AI model and deletes it if it is there. Edge ignores several of these in a profile signed in with a personal Microsoft account; switch them off in Edge''s own settings there. Google Chrome: sixteen policies turn off Gemini in Chrome, AI Mode, "Help me write", Find and Fill with Gemini, AI themes, AI history search, tab compare, the AI helper in DevTools, third-party AI chat, voice typing and the local AI model, among others; Chrome only reads the ones for features it has. A value earlier builds wrote under a name Chrome does not know (FindAndFillWithGeminiSettings) is removed. Both browsers show "Managed by your organization" while a policy is set. Apps, asked about first: the Copilot app, Cortana, Microsoft Edge Game Assist (the Edge widget for Game Bar) and the Windows AI core package (MicrosoftWindows.Client.CoreAI, which Windows'' AI features such as Click to Do and Recall run on). Before any of them is removed you are asked; No changes only the settings, and the card then says which of them are still installed, so Apply all and the presets can ask again. Removed apps cannot be put back from here: Copilot and Cortana come back from the Microsoft Store, Game Assist from the Game Bar widget store (Edge can also install it again when it updates), and a Windows feature update can bring the AI core package back. Windows treats the AI core package as part of the system, so it is removed the way RemoveWindowsAI does it: it is marked as deprovisioned, Windows'' own "not removable" mark is taken off, its entry in the list of built-in apps (InboxApplications) is deleted, it is marked as end of life for SYSTEM and every account and removed for all users and from the apps new accounts get, and the end-of-life marks are taken out again, because left in place they can stop Windows Update from installing updates. Windows keeps a copy for its own system account (S-1-5-18); that copy is installed for no one who signs in, so it does not count. If it is in use, Windows finishes removing it at the next restart. Switching this off puts every setting back as Windows has it (the Settings switches on, the policies removed, the service back to Automatic and the Recall feature back if it was there); the removed apps stay removed. A restart makes sure Windows reads all of it, and File Explorer restarts for the taskbar button.' `
+    -Desc 'Off (the Windows default): Copilot, Recall and the other AI features of Windows, Microsoft Edge and Google Chrome are left as Windows and the browsers have them. On: they are turned off in one go. Each part is only changed where it is on this PC: the Edge, Chrome, Notepad and Paint parts are left out when that app is not installed, the Recall feature and the AI Components Host service are skipped where Windows does not have them, the experimental agentic switch is only held off on the Windows builds that have it, and an app that is not installed is nothing to remove. What On changes: Copilot: the taskbar button is hidden (the Copilot switch in Settings > Personalization > Taskbar), the old Windows Copilot side panel is off by policy for the PC and for your account (Microsoft has marked that policy as deprecated), and the value Windows keeps for whether this account may use Copilot is set to 0. Recall, Click to Do and AI analysis of your data are off by policy (with TurnOffSavingSnapshots as well; Microsoft does not list it, so Windows may ignore it), and on Enterprise and Education the AI search in Settings too. On Copilot+ PCs the Recall optional feature is removed, and the Windows AI Components Host service (WSAIFabricSvc) is set to Manual, so it no longer starts with Windows but can still start when something needs it. It is not disabled: since the July 2026 updates, a disabled AI Components Host has been reported to leave the taskbar and tray icons missing. Notepad''s AI features (Rewrite, Summarize, Write) and Paint''s Image Creator, Cocreator, Generative Fill, Generative erase and Remove background are off by policy. Microsoft does not document the last two, so Paint may still show them, and a few Windows builds have refused to start Paint while Image Creator is blocked; if that happens, switch this off and restart. Apps can no longer use Windows'' generative AI or its text and image generation (both app permissions in Settings > Privacy and security are Deny for every account); a value earlier builds wrote under a name Microsoft documents no policy for (LetAppsAccessSystemAIModels) is removed. Voice activation: no app can be started by a spoken wake word ("Hey Copilot", the old "Hey Cortana"), also not from the lock screen. Deeper removal (the checkbox on the card) also sets the Group Policies that lock those switches: generative AI at Force Deny (Settings then shows that switch as managed by your organization), and starting apps by voice, also above the lock screen, at Force Deny. Voice typing and the microphone in games and chat programs are not meant to be affected, and the Agent Activation Runtime service keeps its own card on the Services page. The AI components page is hidden in Settings (only that page is added to the list of hidden pages; if Settings is limited to a "showonly" list of pages it is left alone), and experimental agentic features are held off (Enabled = 0 under HKLM\SYSTEM\CurrentControlSet\Services\IsoEnvBroker). On Enterprise and Education the Microsoft account and Copilot subscription cards on the Settings home page and cloud-optimized content are hidden too; Home and Pro ignore those two policies, so they are left out there. Microsoft Edge: the sidebar, Copilot''s access to page content, the Microsoft 365 Copilot icon, the shopping assistant, recommendations, Rewrite, AI history search, AI themes, the Bing chat and Copilot entries on the new tab page, browsing with Copilot, sharing history with Microsoft 365 Copilot Search, tab group name suggestions and the built-in AI interfaces for websites are off, and Edge stops downloading its local AI model and deletes it if it is there. Edge ignores several of these in a profile signed in with a personal Microsoft account; switch them off in Edge''s own settings there. Google Chrome: sixteen policies turn off Gemini in Chrome, AI Mode, "Help me write", Find and Fill with Gemini, AI themes, AI history search, tab compare, the AI helper in DevTools, third-party AI chat, voice typing and the local AI model, among others; Chrome only reads the ones for features it has. A value earlier builds wrote under a name Chrome does not know (FindAndFillWithGeminiSettings) is removed. Both browsers show "Managed by your organization" while a policy is set. Apps, asked about first: the Copilot app, Cortana, Microsoft Edge Game Assist (the Edge widget for Game Bar) and the Windows AI core package (MicrosoftWindows.Client.CoreAI, which Windows'' AI features such as Click to Do and Recall run on). Before any of them is removed you are asked; No changes only the settings, and the card then says which of them are still installed, so Apply all and the presets can ask again. Removed apps cannot be put back from here: Copilot and Cortana come back from the Microsoft Store, Game Assist from the Game Bar widget store (Edge can also install it again when it updates), and a Windows feature update can bring the AI core package back. Windows treats the AI core package as part of the system, so it is removed the way RemoveWindowsAI does it: it is marked as deprovisioned, Windows'' own "not removable" mark is taken off, its entry in the list of built-in apps (InboxApplications) is deleted, it is marked as end of life for SYSTEM and every account and removed for all users and from the apps new accounts get, and the end-of-life marks are taken out again, because left in place they can stop Windows Update from installing updates. Windows keeps a copy for its own system account (S-1-5-18); that copy is installed for no one who signs in, so it does not count. If it is in use, Windows finishes removing it at the next restart. Switching this off puts every setting back as Windows has it (the Settings switches on, the policies removed, the service back to Automatic and the Recall feature back if it was there); the removed apps stay removed. A restart makes sure Windows reads all of it, and File Explorer restarts for the taskbar button.' `
     -Parts @(
         # --- Copilot (was "Copilot taskbar button", id copilot) ---
         pReg $adv 'ShowCopilotButton' 0 1
-        # (build 126: was the "reg-copilot" box, "Disable in registry")
-        pLock (pReg "$pol\WindowsCopilot" 'TurnOffWindowsCopilot' 1)
-        pLock (pReg 'HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot' 1)
+        # (build 126: was the "reg-copilot" box, "Disable in registry"; build 128: Copilot has no Settings switch these lock, so they are
+        # ordinary parts of the card, not Deeper removal)
+        pReg "$pol\WindowsCopilot" 'TurnOffWindowsCopilot' 1
+        pReg 'HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot' 1
         # the value Windows keeps for whether this account may use Copilot (Windows sets it itself; undo: what the PC had)
-        pLock (pRegPrev 'HKLM:\Software\Microsoft\Windows\Shell\Copilot\BingChat' 'IsUserEligible' 0)
+        pRegPrev 'HKLM:\Software\Microsoft\Windows\Shell\Copilot\BingChat' 'IsUserEligible' 0
         # --- Recall, Click to Do and Settings AI search (was id recall) ---
         pReg "$pol\WindowsAI" 'DisableAIDataAnalysis' 1
         pReg 'HKCU:\Software\Policies\Microsoft\Windows\WindowsAI' 'DisableAIDataAnalysis' 1
@@ -9072,7 +9131,7 @@ function New-Rows {
     $script:Cats = @()
     foreach ($t in $script:Catalog) {
         $script:Rows[$t.Id] = @{ T = $t; State = 'Checking'; Detail = 'Checking...'; Want = $false; Force = ''; Choice = ''; Pick = ''
-                                 Note = ''; NoteDetail = ''; Item = $null; Visible = $true; Read = ''; Mine = ''; Diff = ''; AtDef = $false; Left = ''; RemoveAns = '' }
+                                 Note = ''; NoteDetail = ''; Item = $null; Visible = $true; Read = ''; Mine = ''; Diff = ''; AtDef = $false; Left = ''; RemoveAns = ''; Deep = ''; DeepPick = '' }
         if ($script:Cats -notcontains $t.Cat) { $script:Cats += $t.Cat }
     }
     Add-KeptPages
@@ -9106,7 +9165,7 @@ function Sync-StartupRows {
             # ToDefault: the row was lined up by Reset all (or Use default), which puts the Windows default back; a row switched on its own
             # card writes what Windows Settings writes (pBack, build 123)
             $fresh[$t.Id] = @{ T = $t; State = 'Checking'; Detail = 'Checking...'; Want = $false; Force = ''; Choice = ''; Pick = ''
-                               Note = ''; NoteDetail = ''; Item = $null; Visible = $true; Read = ''; Mine = ''; Diff = ''; ToDefault = $false; AtDef = $false; Left = ''; RemoveAns = '' }
+                               Note = ''; NoteDetail = ''; Item = $null; Visible = $true; Read = ''; Mine = ''; Diff = ''; ToDefault = $false; AtDef = $false; Left = ''; RemoveAns = ''; Deep = ''; DeepPick = '' }
         }
         if ($script:Cats -notcontains $t.Cat) { $script:Cats += $t.Cat }
     }
@@ -9132,6 +9191,56 @@ function Get-Action {
     $cur = ($row.State -eq 'On')
     if ($row.Want -and -not $cur) { return 'Apply' }
     if (-not $row.Want -and $cur) { return 'Undo' }
+    # (build 128) only the Deeper removal checkbox was changed on an applied card
+    if ($row.Want -and $cur -and [string]$row.DeepPick -and (Test-RowHasDeep $row)) { return 'Apply' }
+    return ''
+}
+
+# ---- (build 128) the "Deeper removal" checkbox (Tyler: "Add it in as a checkbox on the card to click that says deeper removal and if
+# checked it'll do the extras"). A card with values its Windows Settings switch does not write (pLock: its Group Policy and related
+# values) shows it. It follows the PC: ticked when all of those values are set, a dash when some are, empty when none are. Clicking it
+# lines up adding them (ticked) or taking them out (empty); it can only be changed while the switch is in its applied position, and
+# switching the card back takes them out anyway. Apply all, Tweak all and the presets never change it.
+function Test-RowHasDeep { param($row) return [bool]($row -and $row.T -and $row.T.HasDeep -and [string]$row.Deep) }
+# what the checkbox shows: 'on' (ticked), 'off' (empty) or 'some' (a dash: some of the values are set, and they are left as they are)
+function Get-DeepShown {
+    param($row)
+    $pk = [string]$row.DeepPick
+    if ($pk) { return $pk }
+    switch ([string]$row.Deep) {
+        'all'   { return 'on' }
+        'some'  { return 'some' }
+        default { return 'off' }
+    }
+}
+# a change waiting on an applied card that only adds or takes out Deeper removal
+function Test-DeepOnly { param($row) return [bool]([bool]$row.Want -and [string]$row.State -eq 'On' -and [string]$row.DeepPick -and -not [string]$row.Force -and (Test-RowHasDeep $row)) }
+# '' when the checkbox may be clicked now, otherwise the reason it may not
+function Test-CanDeep {
+    param($row)
+    if (-not $row -or -not $row.T -or -not $row.T.HasDeep) { return 'This setting has no Deeper removal.' }
+    $why = Test-CanChange $row
+    if ($why) { return $why }
+    if (-not [string]$row.Deep) { return ('On this PC the switch values of "' + $row.T.Name + '" are not there, so these values are its switch: they are written with it.') }
+    if (-not [bool]$row.Want) {
+        $pos = 'off'; if (Get-SwitchOn $row.T $true) { $pos = 'on' }
+        return ('Deeper removal goes with the switch: turn "' + $row.T.Name + '" ' + $pos + ' first.')
+    }
+    return ''
+}
+# The user clicked the checkbox. Returns '' when accepted, else why not.
+function Try-SetDeep {
+    param([string]$id)
+    $row = $script:Rows[$id]
+    if (-not $row) { return 'Unknown setting.' }
+    $why = Test-CanDeep $row
+    if ($why) { return $why }
+    $new = 'on'; if ((Get-DeepShown $row) -eq 'on') { $new = 'off' }
+    $now = 'off'; if ([string]$row.Deep -eq 'all') { $now = 'on' } elseif ([string]$row.Deep -eq 'some') { $now = 'some' }
+    # back to where the PC stands: nothing to change
+    if ($new -eq $now) { $row.DeepPick = '' } else { $row.DeepPick = $new }
+    $row.Note = ''
+    $row.NoteDetail = ''
     return ''
 }
 
@@ -9183,6 +9292,7 @@ function Try-SetWant {
     $row.Force = ''
     $row.ToDefault = $false
     $row.RemoveAns = ''
+    if (-not $want) { $row.DeepPick = '' }          # (build 128) switching the card back takes Deeper removal out anyway
     $row.Note = ''
     $row.NoteDetail = ''
     return ''
@@ -9249,6 +9359,7 @@ function Try-ForceUndo {
     if ($row.State -eq 'Off') { return 'It is not applied, so there is nothing to undo.' }
     $row.Want = $false
     if ($row.T.Choices) { $row.Pick = 'default' }
+    $row.DeepPick = ''
     $row.Force = 'Undo'
     $row.ToDefault = $false
     $row.Note = ''
@@ -9634,6 +9745,7 @@ function Reset-Ticks {
         $row.Pick = Get-RealPick $row
         $row.Force = ''
         $row.RemoveAns = ''
+        $row.DeepPick = ''
         $row.Note = ''
         $row.NoteDetail = ''
     }
@@ -9650,7 +9762,7 @@ function Get-RealPick {
 
 # The state of a row was (re)checked. During the first check the tick follows the real state.
 function Set-RowState {
-    param([string]$id, [string]$state, [string]$detail, [bool]$followReality, [string]$choice = '', [string]$read = '', [string]$mine = '', [string]$diff = '', [string]$vals = '', [bool]$atDef = $false, [string]$left = '')
+    param([string]$id, [string]$state, [string]$detail, [bool]$followReality, [string]$choice = '', [string]$read = '', [string]$mine = '', [string]$diff = '', [string]$vals = '', [bool]$atDef = $false, [string]$left = '', [string]$deep = '')
     $row = $script:Rows[$id]
     if (-not $row) { return }
     $row.State = $state
@@ -9663,6 +9775,8 @@ function Set-RowState {
     $row.AtDef = $atDef        # (build 127) applied only because nothing is set and Windows already has it so: the Windows default here
     $row.Left = $left          # (build 128) the apps this card can remove that are still on this PC ('; '-joined), '' for none (see pOneWay)
     $row.RemoveAns = ''           # (build 128) the answer to removing them for the next run: '' = ask, 'Yes', 'No'
+    $row.Deep = $deep             # (build 128) where the values only Deeper removal writes stand: 'all' | 'some' | 'none' | '' (see Get-PartsState)
+    $row.DeepPick = ''            # (build 128) the checkbox as the user set it: '' = as the PC has it, 'on' = add Deeper removal, 'off' = take it out
     $row.Force = ''
     if ($followReality -or $state -eq 'NA') { $row.Want = ($state -eq 'On'); $row.Pick = Get-RealPick $row; $row.ToDefault = $false }
     # (build 127) a Reset to the Windows default that ended where Windows already has it leaves the switch where it now stands
@@ -9679,13 +9793,17 @@ function Get-Pending {
         if (-not $a) { continue }
         if ($row.T.Choices -and $a -eq 'Apply') { $out += ,@{ Id = $id; Action = $a; Choice = [string]$row.Pick } }
         elseif ($a -eq 'Undo') { $out += ,@{ Id = $id; Action = $a; Default = [bool]$row.ToDefault } }
-        else { $out += ,@{ Id = $id; Action = $a; RemoveApps = ([string]$row.RemoveAns -ceq 'Yes') } }          # (build 128: RemoveApps, see pOneWay)
+        else {
+            # (build 128: RemoveApps, see pOneWay; Deep = the Deeper removal checkbox as the user set it, '' = left as it is)
+            $dp = ''; if (Test-RowHasDeep $row) { $dp = [string]$row.DeepPick }
+            $out += ,@{ Id = $id; Action = $a; RemoveApps = ([string]$row.RemoveAns -ceq 'Yes'); Deep = $dp }
+        }
     }
     return $out
 }
 
 function Get-Counts {
-    $c = @{ Total = 0; On = 0; Off = 0; Idle = 0; RunOnce = 0; Partial = 0; NA = 0; Unknown = 0; Checking = 0; Apply = 0; Undo = 0; GoOn = 0; GoOff = 0; GoRun = 0 }
+    $c = @{ Total = 0; On = 0; Off = 0; Idle = 0; RunOnce = 0; Partial = 0; NA = 0; Unknown = 0; Checking = 0; Apply = 0; Undo = 0; GoOn = 0; GoOff = 0; GoDeep = 0; GoRun = 0 }
     foreach ($id in @($script:Rows.Keys)) {
         $row = $script:Rows[$id]
         $c.Total++
@@ -9701,6 +9819,7 @@ function Get-Counts {
         if ($a -eq 'Apply') { $c.Apply++ }
         if ($a -eq 'Undo') { $c.Undo++ }
         if ($a -and $row.T.Once) { $c.GoRun++ }
+        elseif ($a -eq 'Apply' -and (Test-DeepOnly $row)) { $c.GoDeep++ }          # (build 128) only Deeper removal changes
         elseif ($a -and -not $row.T.Choices) { if (Get-SwitchGoesOn $row.T ($a -eq 'Undo')) { $c.GoOn++ } else { $c.GoOff++ } }
     }
     return $c
@@ -9757,6 +9876,7 @@ function Get-NextText {
     if ($row.T.Choices -and $a) { return ('Set to ' + (Get-ChoiceLabel $row.T ([string]$row.Pick))) }
     if ($a -eq 'Apply' -and $row.T.Once) { return 'Run now' }
     if ($a -and $row.T.Plan) { if ($a -eq 'Apply') { return 'Install' } else { return 'Delete' } }
+    if ($a -eq 'Apply' -and (Test-DeepOnly $row)) { if ([string]$row.DeepPick -eq 'on') { return 'Add deeper removal' } else { return 'Take out deeper removal' } }
     if ($a) { if (Get-SwitchGoesOn $row.T ($a -eq 'Undo')) { return 'Turn on' } else { return 'Turn off' } }
     return ''
 }
@@ -9781,6 +9901,7 @@ function Get-SummaryText {
     if ($n -gt 0) {
         $s += ('.  {0} change(s) waiting: {1} to turn on, {2} to turn off' -f $n, $c.GoOn, $c.GoOff)
         if ($c.GoRun -gt 0) { $s += (', {0} to run once' -f $c.GoRun) }
+        if ($c.GoDeep -gt 0) { $s += (', {0} Deeper removal change{1}' -f $c.GoDeep, $(if ($c.GoDeep -eq 1) { '' } else { 's' })) }
         $s += '.'
     } else {
         $s += '.  Switch settings on or off to choose changes.'
@@ -10028,6 +10149,12 @@ function Get-DetailParts {
         else { $wt = 'Waiting: will be deleted when you press the button' }
         [void]$p.Add(@{ S = 'wait'; C = ''; T = $wt + $nl })
     }
+    elseif ($a -eq 'Apply' -and (Test-DeepOnly $row)) {
+        # (build 128) only the Deeper removal checkbox changed
+        $wt = 'Waiting: Deeper removal will be added (the values that go with the switch that Windows Settings does not write) when you press the button'
+        if ([string]$row.DeepPick -eq 'off') { $wt = 'Waiting: Deeper removal will be taken out (those values go back the way Windows has them) when you press the button' }
+        [void]$p.Add(@{ S = 'wait'; C = ''; T = $wt + $nl })
+    }
     elseif ($a) {
         $dir = 'OFF'; if (Get-SwitchGoesOn $t ($a -eq 'Undo')) { $dir = 'ON' }
         $tail = ''
@@ -10038,9 +10165,11 @@ function Get-DetailParts {
             # (build 128) the words follow the switch (a "Remove ..." card is on when applied), and a card lined up only for the apps it can
             # still remove says that instead
             $pos = 'off'; if (Get-SwitchOn $t $true) { $pos = 'on' }
-            if (Test-Unwritten $t) { $tail = (' (it is {0}, but not every value that goes with it is written yet: they are written now)' -f $pos) }
+            if (Test-Unwritten $t) { $tail = (' (it is {0} only because it has no value yet: the value Settings writes is written now)' -f $pos) }
             elseif (Test-RemoveLeft $row) { $tail = (' (it is {0}; still on this PC: {1}. You are asked before they are removed)' -f $pos, [string]$row.Left) }
         }
+        if ($a -eq 'Apply' -and [string]$row.DeepPick -eq 'on' -and (Test-RowHasDeep $row)) { $tail += ', with Deeper removal' }          # (build 128)
+        elseif ($a -eq 'Apply' -and [string]$row.DeepPick -eq 'off' -and (Test-RowHasDeep $row)) { $tail += ', and Deeper removal is taken out' }
         [void]$p.Add(@{ S = 'wait'; C = ''; T = ('Waiting: will be turned ' + $dir + $tail + ' when you press the button' + $nl) })
     }
     # the status lines stay at the top (where the setting is now, the switch and the Windows default, what is waiting), and the
@@ -10073,9 +10202,16 @@ function Get-DetailParts {
     elseif ($t.Once)   { [void]$p.Add(@{ S = 'note'; C = ''; T = 'One-time action: it runs when you press the button, deletes files for good and has nothing to undo. It is never part of Apply all, Tweak all or any preset.' + $nl }) }
     elseif ($t.Preset) { [void]$p.Add(@{ S = 'note'; C = ''; T = 'Part of the Recommended preset (and so of Advanced Debloat).' + $nl }) }
     else           { [void]$p.Add(@{ S = 'note'; C = ''; T = 'Not part of the Recommended preset (change it yourself if you want it).' + $nl }) }
-    # build 126: a card that also writes registry values its Windows Settings switch does not write (they were the "Disable in registry" boxes)
-    if (@(@($t.Parts) | Where-Object { $_.Lock }).Count -gt 0) {
-        [void]$p.Add(@{ S = 'note'; C = ''; T = ('Switching it off also writes the registry values that go with it (its Group Policy and the values Windows Settings has no switch for; they were the "Disable in registry" box under this card); switching it on, and Reset all, take them away again.' + $nl) })
+    # build 126: a card that also has registry values its Windows Settings switch does not write (they were the "Disable in registry"
+    # boxes); build 128: they are written only with "Deeper removal" ticked on the card
+    if ($t.HasDeep) {
+        $dw = 'Deeper removal (the checkbox on the card): the switch alone writes only what Windows Settings writes. Ticked, it also writes the values that go with the switch that Settings does not write: its Group Policy (Settings then shows the switch as managed by your organization) and related values. Unticked, those values go back the way Windows has them. Switching the card back, and Reset all, take them out too. Apply all, Tweak all and the presets never tick it.'
+        $ds = [string]$row.Deep
+        if ($ds -eq 'all') { $dw += ' All of them are set on this PC now.' }
+        elseif ($ds -eq 'some') { $dw += ' Some of them are set on this PC now (the checkbox shows a dash; they are left as they are until you tick or untick it).' }
+        elseif ($ds -eq 'none') { $dw += ' None of them is set on this PC now.' }
+        elseif (@('On', 'Off', 'Partial') -contains [string]$row.State) { $dw += ' On this PC the values of its Settings switch are not there, so these values are its switch: they are written when it is switched off.' }
+        [void]$p.Add(@{ S = 'note'; C = ''; T = $dw + $nl })
     }
     if ([string]$row.State -eq 'On' -and $row.Mine -eq 'no') {
         $back = ' Switching it back puts the Windows default back.'
@@ -10159,12 +10295,16 @@ function Get-ConfirmText {
     # "ON" / "OFF" are the positions the SWITCH goes to (a setting that turns its feature off when applied goes OFF when applied);
     # a setting with options is listed with the option it is set to
     $goesOn = { param($x) $tt = $script:ById[$x.Id]; if ($tt.Choices) { return ($x.Action -eq 'Apply') }; return [bool](Get-SwitchGoesOn $tt ($x.Action -eq 'Undo')) }
-    $on = @($Plan | Where-Object { -not $script:ById[$_.Id].Once -and -not $script:ById[$_.Id].Plan -and (& $goesOn $_) } | ForEach-Object { Get-PlanName $_ })
+    # (build 128) a change of an applied card that only adds or takes out Deeper removal moves no switch
+    $deepOnly = { param($x) $rr = $null; if ($script:Rows) { $rr = $script:Rows[[string]$x.Id] }; return [bool]($rr -and [string]$x.Deep -and (Test-DeepOnly $rr)) }
+    $deepAdd = @($Plan | Where-Object { [string]$_.Action -eq 'Apply' -and [string]$_.Deep -eq 'on' } | ForEach-Object { $script:ById[$_.Id].Name })
+    $deepOut = @($Plan | Where-Object { [string]$_.Action -eq 'Apply' -and [string]$_.Deep -eq 'off' } | ForEach-Object { $script:ById[$_.Id].Name })
+    $on = @($Plan | Where-Object { -not $script:ById[$_.Id].Once -and -not $script:ById[$_.Id].Plan -and -not (& $deepOnly $_) -and (& $goesOn $_) } | ForEach-Object { Get-PlanName $_ })
     $pInst = @($Plan | Where-Object { $script:ById[$_.Id].Plan -and $_.Action -eq 'Apply' } | ForEach-Object { $script:ById[$_.Id].Name })
     $pDel = @($Plan | Where-Object { $script:ById[$_.Id].Plan -and $_.Action -eq 'Undo' } | ForEach-Object { $script:ById[$_.Id].Name })
     $run = @($Plan | Where-Object { $_.Action -eq 'Apply' -and $script:ById[$_.Id].Once -and $script:ById[$_.Id].Cleanup } | ForEach-Object { $script:ById[$_.Id].Name })
     $runOther = @($Plan | Where-Object { $_.Action -eq 'Apply' -and $script:ById[$_.Id].Once -and -not $script:ById[$_.Id].Cleanup } | ForEach-Object { $script:ById[$_.Id].Name })
-    $off = @($Plan | Where-Object { -not $script:ById[$_.Id].Once -and -not $script:ById[$_.Id].Plan -and -not (& $goesOn $_) } | ForEach-Object { $script:ById[$_.Id].Name })
+    $off = @($Plan | Where-Object { -not $script:ById[$_.Id].Once -and -not $script:ById[$_.Id].Plan -and -not (& $deepOnly $_) -and -not (& $goesOn $_) } | ForEach-Object { $script:ById[$_.Id].Name })
     $one = @($Plan | Where-Object { $_.Action -eq 'Apply' -and $script:ById[$_.Id].OneWay } | ForEach-Object { $script:ById[$_.Id].Name })
     # (build 128) the apps a card removes after a Yes to removing them (pOneWay parts); the window's rows say which are still on this PC
     $rem = @($Plan | Where-Object { $_.Action -eq 'Apply' -and [bool]$_.RemoveApps -and $script:ById[$_.Id].Removes } | ForEach-Object {
@@ -10178,6 +10318,8 @@ function Get-ConfirmText {
     if ($run.Count) { $s += ('RUN once ({0}); files they delete are gone for good, they do not go to the Recycle Bin:' -f $run.Count) + $nl + (Format-NameList $run) + $nl }
     if ($runOther.Count) { $s += ('RUN once ({0}):' -f $runOther.Count) + $nl + (Format-NameList $runOther) + $nl }
     if ($off.Count) { $s += ('Turn OFF ({0}):' -f $off.Count) + $nl + (Format-NameList $off) + $nl }
+    if ($deepAdd.Count) { $s += ('Deeper removal ADDED ({0}): the values that go with the switch that Windows Settings does not write, such as its Group Policy:' -f $deepAdd.Count) + $nl + (Format-NameList $deepAdd) + $nl }
+    if ($deepOut.Count) { $s += ('Deeper removal TAKEN OUT ({0}): those values go back the way Windows has them:' -f $deepOut.Count) + $nl + (Format-NameList $deepOut) + $nl }
     if ($pInst.Count) { $s += ('INSTALL ({0}); the active plan stays the same:' -f $pInst.Count) + $nl + (Format-NameList $pInst) + $nl }
     if ($pDel.Count) { $s += ('DELETE ({0}); if one is the active plan, another plan is made active first:' -f $pDel.Count) + $nl + (Format-NameList $pDel) + $nl }
     if ($one.Count) { $s += ('These cannot be switched back on from here ({0}):' -f $one.Count) + $nl + (Format-NameList $one 20) + $nl }
@@ -10514,7 +10656,7 @@ function Handle-Event {
     switch ([string]$ev.Kind) {
         'log' { Ui-Log ([string]$ev.Text) ([string]$ev.Color) }
         'state' {
-            Set-RowState ([string]$ev.Id) ([string]$ev.State) ([string]$ev.Detail) ([bool]$script:Scanning) ([string]$ev.Choice) ([string]$ev.Read) ([string]$ev.Mine) ([string]$ev.Diff) ([string]$ev.Vals) ([bool]$ev.AtDef) ([string]$ev.Left)
+            Set-RowState ([string]$ev.Id) ([string]$ev.State) ([string]$ev.Detail) ([bool]$script:Scanning) ([string]$ev.Choice) ([string]$ev.Read) ([string]$ev.Mine) ([string]$ev.Diff) ([string]$ev.Vals) ([bool]$ev.AtDef) ([string]$ev.Left) ([string]$ev.Deep)
             if ($script:Scanning) { Ui-Progress ([int]$ev.A) ([int]$ev.B) }
             Ui-RefreshRow ([string]$ev.Id)
         }
@@ -10703,7 +10845,7 @@ Add-GQ -Id 'diag' -Group 'Privacy' `
     -Yes @('remove-telemetry', 'task-sqm', 'svc-datausage', 'deliveryopt', 'svc-dosvc')
 Add-GQ -Id 'ads' -Group 'Privacy' `
     -Q 'Do you want to stop tips, suggestions and web results in Windows?' `
-    -Help 'Yes turns off tailored tips, suggested and auto-installed apps and web results in Start search. (The advertising ID, activity history, feedback pop-ups and app tracking go with the diagnostic data question above.)' `
+    -Help 'Yes turns off tailored tips, suggestions and web results in Start search, the way their Settings switches do. (Deeper removal on those cards also stops sponsored apps from being installed by themselves. The advertising ID, activity history, feedback pop-ups and app tracking go with the diagnostic data question above.)' `
     -Yes @('suggestions', 'search-web')
 Add-GQ -Id 'location' -Group 'Privacy' `
     -Q 'Do you use location (Weather, Maps, automatic time zone) or Find my device?' `
@@ -12269,6 +12411,16 @@ function Ui-FillEntry {
     $e.CanReinstall = ($e.Plan -and $st -eq 'On')                       # "Reinstall": made again the way Headroom installs it
     $e.Action = $a
     $e.Enabled = ($st -ne 'NA' -and $st -ne 'Checking')
+    # (build 128) the Deeper removal checkbox: what it shows, and whether it can be clicked now
+    $e.HasDeep = [bool]$row.T.HasDeep
+    $e.DeepShown = 'off'; $e.DeepEnabled = $false; $e.DeepHint = ''
+    if ($e.HasDeep) {
+        $e.DeepShown = (Get-DeepShown $row)
+        $e.DeepEnabled = (-not (Test-CanDeep $row))
+        $e.DeepHint = 'adds its Group Policy and related values'
+        if ([string]$row.Deep -eq 'some' -and -not [string]$row.DeepPick) { $e.DeepHint = 'some of these values are set now' }
+        elseif (-not [string]$row.Deep -and @('On', 'Off', 'Partial') -contains $st) { $e.DeepHint = 'on this PC these values are its switch' }
+    }
     $e.StateText = Get-StateText $row
     $e.NextText = Get-NextText $row
     $e.HeadText = Get-HeadsUp $row.T
@@ -12459,7 +12611,8 @@ function Ui-RebuildList {
                 StateKey = 'Sub'; NextKey = 'Sub'; HeadKey = 'Sub'; ChipText = ''; ChipKey = 'Sub'; Failed = $false
                 Risk = [string]$rb.Text; RiskKey = [string]$rb.Key; Tags = @(Get-CardTags $row.T)
                 NotRec = [bool]$nrWhy; NotRecWhy = [string]$nrWhy
-                Choices = $null; Pick = ''; Now = ''; Desc = [string]$row.T.Desc; DescCache = $null }
+                Choices = $null; Pick = ''; Now = ''; Desc = [string]$row.T.Desc; DescCache = $null
+                HasDeep = [bool]$row.T.HasDeep; DeepShown = 'off'; DeepEnabled = $false; DeepHint = '' }          # (build 128) the Deeper removal checkbox
         if ($row.T.Choices) { $e.Choices = @($row.T.Choices | ForEach-Object { @{ Key = [string]$_.Key; Short = [string]$_.Short; Label = [string]$_.Label } }) }
         $row.Item = $e
         $row.Visible = $true
@@ -12711,6 +12864,8 @@ function Ui-RowGeom {
     $o.BotH = $M.BotH
     $natH = $o.DescY + $o.DescN * $o.DescLH + (Px 14) + $o.BotH + $M.CardBottom
     if ($e.Choices) { $natH += $M.ChoiceH + (Px 12) }
+    $o.DeepH = $M.BadgeH
+    if ($e.HasDeep) { $natH += $o.DeepH + (Px 10) }          # (build 128) the Deeper removal checkbox, on a line of its own
     $o.NatTop = $natH
     $o.NatH = $natH + $M.Gap
     $o.CardH = [int]$e.H - $M.Gap
@@ -12718,6 +12873,16 @@ function Ui-RowGeom {
     $o.TopH = $o.CardH
     $o.BotY = $o.CardH - $M.CardBottom - $o.BotH                       # the bottom line sits at the bottom of the card
     $o.ChoiceY = $o.BotY - (Px 12) - $o.ChoiceH
+    # (build 128) the Deeper removal checkbox: the box and its words, left, just above the bottom line (the click area is box and words)
+    $o.Deep = $null
+    if ($e.HasDeep) {
+        $dbox = Px 16
+        $dy = $o.BotY - (Px 10) - $o.DeepH
+        $dlw = (Ui-TextWidth 'Deeper removal' (Ui-Font 'smallb')) + (Px 4)
+        $o.Deep = @{ X = $o.TextX; Y = $dy; W = ($dbox + (Px 8) + $dlw); H = $o.DeepH; Box = $dbox; BoxY = ($dy + [int](($o.DeepH - $dbox) / 2)); LabelX = ($o.TextX + $dbox + (Px 8)); LabelW = $dlw }
+        $o.Deep.HintX = $o.Deep.LabelX + $dlw + (Px 6)
+        $o.Deep.HintW = [Math]::Max(0, $o.TextEnd - $o.Deep.HintX)
+    }
     # the right end of the bottom line: "</>", then the switch to its left
     $o.CodeW = $M.CodeW; $o.CodeH = $M.BtnH
     $o.CodeX = $o.TextEnd - $o.CodeW
@@ -12887,6 +13052,8 @@ function Ui-PaintRow {
     for ($li = 0; $li -lt $dl.Count; $li++) { Ui-Text $g ([string]$dl[$li]) (Ui-Font 'cardDesc') $dc $tx ($y + $o.DescY + $li * $o.DescLH) $o.TextW $o.DescLH $TF.L }
     # a setting with options: the option buttons, on a line of their own above the bottom line
     if ($e.Choices) { Ui-DrawChoices $g $e $tx ($y + $o.ChoiceY) $o.TextW $o.ChoiceH }
+    # (build 128) the Deeper removal checkbox, on its own line above the bottom line
+    if ($o.Deep) { Ui-DrawDeep $g $e $x $y $o.Deep $hot }
     # the bottom line: the risk badge (filled, with its icon) and View Description at the left; the switch and </> at the right
     $rk = [string]$e.RiskKey
     $rf = $Th['Badge' + $rk]; if (-not $rf) { $rf = $Th[$rk] }          # (build 128: the badge's own darker fill where it has one)
@@ -12904,6 +13071,37 @@ function Ui-PaintRow {
     }
     if (-not $e.Choices) { Ui-DrawToggle $g ($x + $o.TogX) ($y + $o.TogY) ([bool]$e.Checked) $on }
     Ui-CardBtn $g ($x + $o.CodeX) ($y + $o.CodeY) $o.CodeW $o.CodeH '</>' 'code' ($hot -and $script:HotZone -eq 'code') $true
+}
+
+# (build 128) The Deeper removal checkbox of a card: a small rounded box (filled blue with a tick when ticked, with a dash when only some
+# of its values are set), the words "Deeper removal" and a short grey hint; grey while it cannot be clicked. $x, $y = the card's corner.
+function Ui-DrawDeep {
+    param($g, $e, [int]$x, [int]$y, $d, [bool]$hot)
+    $Th = $script:Th
+    $TF = $script:TF
+    $en = [bool]$e.DeepEnabled
+    $shown = [string]$e.DeepShown
+    $bx = $x + [int]$d.X
+    $by = $y + [int]$d.BoxY
+    $bs = [int]$d.Box
+    $isHot = ($hot -and $en -and $script:HotZone -eq 'deep')
+    $fill = $Th.Raised; if ($isHot) { $fill = $Th.RaisedHot }
+    $edge = $Th.Border
+    $mark = $Th.KnobOn
+    if ($shown -eq 'on' -or $shown -eq 'some') {
+        if ($en) { $fill = $Th.Accent } else { $fill = $Th.TrackOff; $mark = $Th.KnobDim }
+        $edge = $null
+    }
+    Ui-FillRound $g $fill $bx $by $bs $bs (Px 4)
+    if ($edge) { Ui-StrokeRound $g $edge 1 $bx $by $bs $bs (Px 4) }
+    $k = $bs / 16.0
+    $wd = [Math]::Max(1.5, 2.0 * $k)
+    if ($shown -eq 'on') { Ui-StrokePoly $g $mark $wd @(@(($bx + 3.5 * $k), ($by + 8.5 * $k)), @(($bx + 6.5 * $k), ($by + 11.5 * $k)), @(($bx + 12.5 * $k), ($by + 4.5 * $k))) }
+    elseif ($shown -eq 'some') { Ui-StrokePoly $g $mark $wd @(@(($bx + 4.0 * $k), ($by + 8.0 * $k)), @(($bx + 12.0 * $k), ($by + 8.0 * $k))) }
+    $lc = $Th.Text; if (-not $en) { $lc = $Th.Dim }
+    Ui-Text $g 'Deeper removal' (Ui-Font 'smallb') $lc ($x + [int]$d.LabelX) ($y + [int]$d.Y) ([int]$d.LabelW) ([int]$d.H) $TF.L
+    $hint = [string]$e.DeepHint
+    if ($hint -and [int]$d.HintW -gt 0) { Ui-Text $g $hint (Ui-Font 'cardDesc') $Th.Dim ($x + [int]$d.HintX) ($y + [int]$d.Y) ([int]$d.HintW) ([int]$d.H) $TF.L }
 }
 
 # The option buttons of a row with options: one pill split in equal parts. The picked part is filled, the option that is in force
@@ -13001,7 +13199,7 @@ function Ui-OnPaint {
 }
 
 # ----------------------------------------------------------- the mouse ----------------
-# What is at (x, y) of the control?  Zone: sb | toggle | seg<n> | code | viewdesc | notrec | makeact | reinst | row | head | info | ''
+# What is at (x, y) of the control?  Zone: sb | toggle | seg<n> | code | viewdesc | notrec | makeact | reinst | deep | row | head | info | ''
 function Ui-Zone {
     param([int]$x, [int]$y)
     $M = $script:M
@@ -13041,6 +13239,8 @@ function Ui-Zone {
         if (& $inR $o.Reinst) { return @{ Zone = 'reinst'; Entry = $e } }
         # the "Not recommended" tag
         if (& $inR $o.NotRec) { return @{ Zone = 'notrec'; Entry = $e } }
+        # (build 128) the Deeper removal checkbox (its box and its words)
+        if ($o.Deep -and (& $inR $o.Deep)) { return @{ Zone = 'deep'; Entry = $e } }
         # the switch (a little more than the switch itself) turns the setting on or off
         if (-not $e.Choices -and (& $inR @{ X = ($o.TogX - (Px 6)); Y = ($o.TogY - (Px 6)); W = ($M.TogW + (Px 12)); H = ($M.TogH + (Px 12)) })) { return @{ Zone = 'toggle'; Entry = $e } }
         return @{ Zone = 'row'; Entry = $e }
@@ -13074,7 +13274,7 @@ function Ui-UpdateHot {
     if ($new -and ($newKey -ne $oldKey -or $newLine -ne $oldLine)) { Ui-InvalidateEntry $new }
     if ($z.Zone -eq 'sb' -or $oldZone -eq 'sb') { Ui-InvalidateAll }
     $hand = 'arrow'
-    if ($z.Zone -eq 'toggle' -or ([string]$z.Zone).StartsWith('seg') -or $z.Zone -eq 'head' -or $z.Zone -eq 'info' -or $z.Zone -eq 'makeact' -or $z.Zone -eq 'reinst' -or $z.Zone -eq 'viewdesc' -or $z.Zone -eq 'code') { $hand = 'hand' }
+    if ($z.Zone -eq 'toggle' -or ([string]$z.Zone).StartsWith('seg') -or $z.Zone -eq 'head' -or $z.Zone -eq 'info' -or $z.Zone -eq 'makeact' -or $z.Zone -eq 'reinst' -or $z.Zone -eq 'viewdesc' -or $z.Zone -eq 'code' -or ($z.Zone -eq 'deep' -and $z.Entry -and [bool]$z.Entry.DeepEnabled)) { $hand = 'hand' }
     Ui-SetCursor $hand
 }
 
@@ -13143,6 +13343,7 @@ function Ui-OnMouseDown {
     elseif ($zone -eq 'makeact') { Ui-Select $z.Entry; Ui-MakeActive $z.Entry }
     elseif ($zone -eq 'reinst') { Ui-Select $z.Entry; Ui-Reinstall $z.Entry }
     elseif ($zone -eq 'viewdesc') { Ui-Select $z.Entry; Ui-OpenDescription $z.Entry }
+    elseif ($zone -eq 'deep') { Ui-Select $z.Entry; Ui-ToggleDeep $z.Entry }
     elseif ($zone -eq 'code') { Ui-Select $z.Entry; Ui-OpenValues $z.Entry }
     elseif ($zone -eq 'row' -or $zone -eq 'notrec') { Ui-Select $z.Entry }
     elseif ($zone -eq 'head') { Ui-Select $z.Entry; Ui-ToggleHead $z.Entry }
@@ -13546,6 +13747,18 @@ function Ui-ToggleRow {
         $msg = Try-SetWant $id (-not [bool]$row.Want)
     }
     Ui-RefreshRow $id          # also puts the switch back if the change was refused
+    if ($msg) { Ui-Status $msg } else { Ui-Status (Get-SummaryText) }
+    Ui-Flush
+}
+
+# (build 128) The Deeper removal checkbox of a card was clicked
+function Ui-ToggleDeep {
+    param($e)
+    if (-not $e -or $e.Kind -ne 'row') { return }
+    $id = [string]$e.Id
+    if (-not $script:Rows[$id]) { return }
+    $msg = Try-SetDeep $id
+    Ui-RefreshRow $id
     if ($msg) { Ui-Status $msg } else { Ui-Status (Get-SummaryText) }
     Ui-Flush
 }
@@ -14218,7 +14431,7 @@ function Ui-AskRemovals {
     # a card that is applied already and was only lined up for its apps has nothing left to do when they are kept
     $drop = @()
     foreach ($it in @($plan)) {
-        if ([string]$it.Action -ne 'Apply' -or [bool]$it.RemoveApps) { continue }
+        if ([string]$it.Action -ne 'Apply' -or [bool]$it.RemoveApps -or [string]$it.Deep) { continue }          # (build 128: or Deeper removal changes)
         $row = $script:Rows[[string]$it.Id]
         if ($row -and $row.T.Removes -and [string]$row.State -eq 'On' -and -not (Test-Unwritten $row.T)) { $drop += [string]$it.Id }
     }
@@ -18250,7 +18463,7 @@ function Get-PresetChangeMark {
     if (Get-NotRecReason $r.T) { $m += 'not recommended' }
     if ($r.T.Ask) { $m += 'asks first' }
     $pos = 'off'; if (Get-SwitchOn $r.T $true) { $pos = 'on' }          # (build 128: a "Remove ..." card is on when applied)
-    if ([string]$r.State -eq 'On' -and (Test-Unwritten $r.T)) { $m += ('already {0}; the values that go with it are written' -f $pos) }          # (build 125; build 126 wording)
+    if ([string]$r.State -eq 'On' -and (Test-Unwritten $r.T)) { $m += ('already {0} only for want of a value; the value Settings writes is written' -f $pos) }          # (build 125; build 128 wording)
     elseif ([string]$r.State -eq 'On' -and (Test-RemoveLeft $r $key)) { $m += ('already ' + $pos) }
     # (build 128) the apps a card can remove that are still on this PC: asked about first, or, for the Question Preset, what "uninstall" says
     if ($r.T.Removes -and [string]$r.Left) {
