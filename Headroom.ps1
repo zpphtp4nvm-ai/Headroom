@@ -127,9 +127,10 @@ function Emit {
     # Diff:   the values that are not the way the setting sets them, one line each (see Get-DiffLine); '' when the setting is applied
     # Vals:   every value of the setting, one line each: kind, where, now, what the setting sets, and the part's state (build 126: "</>")
     # AtDef:  the setting reads applied only because nothing is set and Windows already has it so (build 127, pMissing: HAGS, Memory Integrity)
-    param([string]$Kind, [string]$Id = '', [string]$State = '', [string]$Detail = '', [string]$Text = '', [string]$Color = 'Gray', [int]$A = 0, [int]$B = 0, [string]$Choice = '', [string]$Read = '', [string]$Mine = '', [string]$Diff = '', [string]$Vals = '', [bool]$AtDef = $false)
+    # Left:   (build 128) a card with parts that remove apps (pOneWay): the names of those parts that are still on this PC, '; '-joined
+    param([string]$Kind, [string]$Id = '', [string]$State = '', [string]$Detail = '', [string]$Text = '', [string]$Color = 'Gray', [int]$A = 0, [int]$B = 0, [string]$Choice = '', [string]$Read = '', [string]$Mine = '', [string]$Diff = '', [string]$Vals = '', [bool]$AtDef = $false, [string]$Left = '')
     if ($null -eq $Q) { return }
-    $Q.Enqueue([pscustomobject]@{ Kind = $Kind; Id = $Id; State = $State; Detail = $Detail; Text = $Text; Color = $Color; A = $A; B = $B; Choice = $Choice; Read = $Read; Mine = $Mine; Diff = $Diff; Vals = $Vals; AtDef = $AtDef })
+    $Q.Enqueue([pscustomobject]@{ Kind = $Kind; Id = $Id; State = $State; Detail = $Detail; Text = $Text; Color = $Color; A = $A; B = $B; Choice = $Choice; Read = $Read; Mine = $Mine; Diff = $Diff; Vals = $Vals; AtDef = $AtDef; Left = $Left })
 }
 
 # --------------------------------------------------- the undo record (store) --
@@ -158,14 +159,26 @@ $script:SplitFrom = @{ 'sysresp' = 'netthrottle'; 'gamesched' = 'netthrottle' }
 # Their undo records join the card's record (Import-MergedRecords); a Custom Preset, a configuration file or the console that names an
 # old id means the card (Resolve-OldId).
 $script:MergedInto = @{
-    'reg-diag' = 'telemetry'; 'reg-ads' = 'ads'; 'reg-feedback' = 'feedback'; 'reg-handwriting' = 'inking'; 'reg-inputpers' = 'inking'
-    'reg-location' = 'location'; 'reg-findmydevice' = 'find-my-device'; 'reg-devicemetadata' = 'device-metadata'
+    'reg-diag' = 'remove-telemetry'; 'reg-ads' = 'remove-telemetry'; 'reg-feedback' = 'remove-telemetry'; 'reg-handwriting' = 'remove-telemetry'; 'reg-inputpers' = 'remove-telemetry'
+    'reg-location' = 'location'; 'reg-findmydevice' = 'find-my-device'; 'reg-devicemetadata' = 'remove-telemetry'
     'reg-clipboardhistory' = 'clipboard-history'; 'reg-cloudclipboard' = 'clipboard'; 'reg-cdp' = 'crossdevice'; 'reg-resume' = 'resume'
     'reg-deliveryopt' = 'deliveryopt'; 'reg-rdp' = 'rdp'; 'reg-remoteassist' = 'remote-assist'; 'reg-adminshares' = 'fileshare'
     'reg-gamedvr' = 'gamedvr'; 'reg-vbs' = 'vbs'; 'reg-widgets' = 'taskbar-clutter'; 'reg-notifications' = 'notifications'
-    'reg-suggestions' = 'suggestions'; 'reg-tips' = 'suggestions'; 'reg-search' = 'search-web'; 'reg-copilot' = 'copilot'
-    'reg-genai' = 'ai-generative'; 'reg-voice' = 'ai-voice'
+    'reg-suggestions' = 'suggestions'; 'reg-tips' = 'suggestions'; 'reg-search' = 'search-web'; 'reg-copilot' = 'remove-ai'
+    'reg-genai' = 'remove-ai'; 'reg-voice' = 'remove-ai'
+    # build 128 (Tyler: "consolidate all of our telemetry into one card called Remove Windows Telemetry and then for all of our AI put it
+    # all into one card called Remove Windows AI"): the cards that became one. Every old id points straight at the new card (one hop).
+    'telemetry' = 'remove-telemetry'; 'telemetry-tasks' = 'remove-telemetry'; 'task-sqm' = 'remove-telemetry'; 'task-officetelemetry' = 'remove-telemetry'
+    'task-dusm' = 'remove-telemetry'; 'telemetry-svc' = 'remove-telemetry'; 'svc-telemetry2' = 'remove-telemetry'; 'feedback' = 'remove-telemetry'
+    'defender-core' = 'remove-telemetry'; 'defender-samples' = 'remove-telemetry'; 'ads' = 'remove-telemetry'; 'activity' = 'remove-telemetry'
+    'inking' = 'remove-telemetry'; 'tracking' = 'remove-telemetry'; 'device-metadata' = 'remove-telemetry'
+    'copilot' = 'remove-ai'; 'perm-ai' = 'remove-ai'; 'recall' = 'remove-ai'; 'ai-apps' = 'remove-ai'; 'ai-generative' = 'remove-ai'
+    'ai-voice' = 'remove-ai'; 'ai-page' = 'remove-ai'; 'ai-agentic' = 'remove-ai'; 'settings-promo' = 'remove-ai'; 'edge-ai' = 'remove-ai'
+    'edge-ai-more' = 'remove-ai'; 'chrome-ai' = 'remove-ai'; 'ai-core' = 'remove-ai'; 'apps-ai' = 'remove-ai'; 'apps-gameassist' = 'remove-ai'
 }
+# (build 128) old cards that only removed apps: their undo records hold nothing to put back (removed apps are not put back), and joined
+# to "Remove Windows AI" they would make it read as "applied by this app earlier" on a PC where only the apps were removed. They are dropped.
+$script:MergedDrop = @('ai-core', 'apps-ai', 'apps-gameassist')
 function Resolve-OldId {
     param([string]$id)
     if ($id -and $script:MergedInto.ContainsKey($id)) { return [string]$script:MergedInto[$id] }
@@ -177,6 +190,7 @@ function Import-MergedRecords {
     param($s)
     foreach ($old in @($script:MergedInto.Keys)) {
         if (-not $s.ContainsKey($old)) { continue }
+        if (@($script:MergedDrop) -contains [string]$old) { $s.Remove($old); continue }
         $rec = $s[$old]
         $card = [string]$script:MergedInto[$old]
         if (-not $s.ContainsKey($card) -or -not $s[$card]) { $s[$card] = $rec }
@@ -1516,6 +1530,49 @@ function pLock   { param($Part) $Part['Lock'] = $true; return $Part }
 # value alone decides, as for any other value. A card that reads applied only this way is applied "at its default" (AtDef): Reset all
 # leaves it alone, and a Reset that ends there counts as done.
 function pMissing { param([string]$Fn, $Part) $Part['Missing'] = $Fn; return $Part }
+# pOneWay 'Label' (pAppx ... | pCustom ...): (build 128) a part of an ordinary card that removes apps, which cannot be put back from here
+# (Tyler: "Put app removal in the card"). It only runs when the user answered Yes to removing them for this run (the plan item carries
+# RemoveApps = $true; the window and the console ask first, the Question Preset takes the answer to "uninstall"). Switching the card back,
+# Reset all and -Undo put every other part back and leave these alone: what was removed stays removed. These parts never decide the
+# switch: the card reads applied when its other parts are, and the ones still on this PC are named in the reading and in Left, so Apply
+# all and the presets can offer to remove them. Label names it in those texts ("Copilot and Cortana apps").
+function pOneWay { param([string]$Label, $Part) $Part['OneWay'] = $true; $Part['Label'] = $Label; return $Part }
+# pIf 'Test-Function' 'App name' (pReg ...): (build 128, Tyler: "make sure that it checks when it's removing the features that they even
+# exist on the device") a value that only matters while an app is on this PC (an Edge or Chrome policy, Notepad's and Paint's AI policies,
+# Defender's). While the test says the app is not there, the value reads "not on this PC" (it does not count), it is not written, and the
+# run log says so; switching the card back still removes the value if an earlier run left it.
+function pIf { param([string]$Test, [string]$App, $Part) $Part['If'] = $Test; $Part['IfApp'] = $App; return $Part }
+# True when the app a pIf part is for is on this PC (or when that cannot be told: the value is then treated as any other)
+function Test-PartIf {
+    param($p)
+    if (-not $p.If) { return $true }
+    try { return [bool](& ([string]$p.If)) } catch { return $true }
+}
+# The apps pIf asks about. Each looks where the app's installer puts it (for every account where Windows keeps that apart), so a missing
+# file in one place is not enough to call it gone.
+function Test-EdgeInstalled {
+    foreach ($b in @(${env:ProgramFiles(x86)}, $env:ProgramFiles)) { if ($b -and (Test-Path -LiteralPath (Join-Path $b 'Microsoft\Edge\Application\msedge.exe'))) { return $true } }
+    foreach ($k in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe')) { if (Test-Path -LiteralPath $k) { return $true } }
+    return $false
+}
+function Test-ChromeInstalled {
+    foreach ($b in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA)) { if ($b -and (Test-Path -LiteralPath (Join-Path $b 'Google\Chrome\Application\chrome.exe'))) { return $true } }
+    foreach ($k in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe')) { if (Test-Path -LiteralPath $k) { return $true } }
+    return $false
+}
+# a Store app that is installed for an account or kept for new accounts (Notepad, Paint). When Windows lists no apps at all it could not be
+# asked, and the app counts as there.
+function Test-AppxThere {
+    param([string]$Name)
+    $d = Appx-Data
+    if (@($d.Pkgs).Count -eq 0 -and @($d.Prov).Count -eq 0) { return $true }
+    foreach ($x in @($d.Pkgs)) { if ([string]$x.Name -eq $Name) { return $true } }
+    foreach ($x in @($d.Prov)) { if ([string]$x.Name -eq $Name) { return $true } }
+    return $false
+}
+function Test-NotepadInstalled { return (Test-AppxThere 'Microsoft.WindowsNotepad') }
+function Test-PaintInstalled { return (Test-AppxThere 'Microsoft.Paint') }
+function Test-DefenderPresent { return ($null -ne (Svc-Read 'WinDefend')) }
 
 function Add-Tweak {
     # -Ask: a question the window (and an interactive console) puts to the user before this is turned on; if the answer is no
@@ -1622,6 +1679,24 @@ function Add-Tweak {
         # (build 127) a value whose absence leaves it to Windows or the driver: a plain registry value of an on/off switch
         if ([string]$p.T -ne 'reg' -or $p.Old -or $p.Lock -or $p.NoneApplied -or $Once -or $OneWay -or $Choices.Count -gt 0) { throw "setting ${Id}: pMissing is for a plain registry value of an on/off switch" }
     }
+    # (build 128) parts that remove apps inside an ordinary card (pOneWay), and values that only matter while an app is there (pIf)
+    $t.Removes = $false
+    foreach ($p in @($t.Parts)) {
+        if ($p.OneWay) {
+            if (@('appx', 'custom') -notcontains [string]$p.T -or -not [string]$p.Label) { throw "setting ${Id}: pOneWay is for an app part (pAppx or pCustom) and needs a label" }
+            if ($OneWay -or $Once -or $Plan -or $Choices.Count -gt 0 -or $p.Ed) { throw "setting ${Id}: pOneWay is for a plain on/off switch that can be put back (not -OneWay, run-once, a power plan or options), on every edition" }
+            $t.Removes = $true
+        }
+        if ($p.If) {
+            if ([string]$p.T -ne 'reg' -or $p.Old -or $p.Lock -or $p.Missing -or $p.HasBack -or $p.NoneApplied -or $p.Prev -or -not [string]$p.IfApp) { throw "setting ${Id}: pIf is for a plain registry value (not pRegOld, pLock, pMissing, pBack or pRegPrev) and needs the app's name" }
+            if (-not (Get-Command ([string]$p.If) -CommandType Function -ErrorAction Ignore)) { throw "setting ${Id}: pIf names a test that does not exist: $($p.If)" }
+        }
+    }
+    # one-way parts come last, so that the settings are in place before the first app is removed and a removal that fails stops nothing else
+    $seenOneWay = $false
+    foreach ($p in @($t.Parts)) {
+        if ($p.OneWay) { $seenOneWay = $true } elseif ($seenOneWay) { throw "setting ${Id}: its pOneWay parts must come after all its other parts" }
+    }
     if ($At -ge 0 -and $At -le $script:Catalog.Count) { $script:Catalog.Insert($At, $t) } else { [void]$script:Catalog.Add($t) }
     $script:ById[$Id] = $t
 }
@@ -1724,6 +1799,13 @@ function Get-PartState {
                 $why = 'an earlier Headroom build wrote it'; if ([string]$p.Why) { $why = [string]$p.Why }
                 $script:Now = ('{0}: {1}, wanted {2} ({3})' -f $script:NowAt, $script:NowIs, $script:NowWant, $why)
                 return 'Off'
+            }
+            # build 128: a value for an app that is not on this PC (pIf) does not count, and is not written
+            if ($p.If -and -not (Test-PartIf $p)) {
+                $script:Why = ([string]$p.IfApp + ' is not on this PC')
+                $script:NowWant = ('left out: {0} is not on this PC' -f [string]$p.IfApp)
+                $script:Now = ('{0}: {1}; {2}' -f $script:NowAt, $script:NowIs, $script:NowWant)
+                return 'NA'
             }
             if ($c.Exists -and $c.Kind -eq $p.Type -and (Reg-Equal $c.Value $p.Value $p.Type)) { return 'On' }
             # build 127: a value whose absence leaves it to Windows or the driver (pMissing: HAGS, Memory Integrity): with no value, what
@@ -1932,12 +2014,24 @@ function Get-PartsState {
     $on = 0; $off = 0; $onI = 0; $na = 0; $why = @()
     $lOn = 0; $lOff = 0; $lOnI = 0                  # the values that go with the switch (pLock, build 126), counted on their own
     $defOn = 0                                       # values that read applied only because Windows already has it so (pMissing, build 127)
+    $wOn = 0; $wOff = 0; $wLeft = @()               # (build 128) the parts that remove apps (pOneWay), counted on their own; the ones still on this PC
     $reads = New-Object System.Collections.ArrayList
     $diff = New-Object System.Collections.ArrayList
     $vals = New-Object System.Collections.ArrayList          # every value as it is now and what the setting sets (build 126: the "</>" button)
     foreach ($p in (Expand-Parts $t)) {
         $script:Why = ''
         $r = Get-PartState $p
+        if ($p.OneWay) {
+            # never part of the switch: still installed only means there is something left that a Yes to removing it takes out
+            if ($script:Now) { [void]$reads.Add(([string]$script:Now + ' (removed only after you answer Yes to removing it)')) }
+            if ($r -ne 'Skip' -and ($script:NowAt -or $script:Now)) { [void]$vals.Add((Get-DiffLine $p) + "`t" + $r) }
+            switch ($r) {
+                'On'      { $wOn++ }
+                'Off'     { $wOff++; $wLeft += [string]$p.Label }
+                'Partial' { $wOn++; $wOff++; $wLeft += [string]$p.Label }
+            }
+            continue
+        }
         if ($r -eq 'On' -and $script:PartAtDef -and -not $p.Lock) { $defOn++ }
         if ($script:Now) { [void]$reads.Add([string]$script:Now) }
         if ($r -eq 'Off' -or $r -eq 'Partial') { [void]$diff.Add((Get-DiffLine $p)) }
@@ -1959,6 +2053,10 @@ function Get-PartsState {
     }
     # none of the switch's own values is on this PC: the values that go with it decide on their own
     if ($on + $off -eq 0 -and $lOn + $lOff -gt 0) { $on = $lOn; $off = $lOff; $onI = $lOnI; $lOn = 0; $lOff = 0; $lOnI = 0 }
+    # (build 128) nothing else of the card is on this PC: the parts that remove apps decide on their own
+    $wDecide = $false
+    if ($on + $off -eq 0 -and $wOn + $wOff -gt 0) { $on = $wOn; $off = $wOff; $onI = $wOn; $wDecide = $true }
+    $left = (@($wLeft | Select-Object -Unique) -join '; ')
     $note = ''; if ($why.Count) { $note = ' (' + (($why | Select-Object -Unique) -join '; ') + ')' }
     $gated = @(Get-GatedParts $t)
     $rd = Join-Reads $reads
@@ -1968,8 +2066,10 @@ function Get-PartsState {
         $d = 'Nothing to change on this PC'; if ($why.Count) { $d = ($why | Select-Object -First 1) }
         elseif ($gated.Count) { $d = (Ed-ClassName (Get-WinEdition).Class) + ' ignores this setting: ' + (Ed-Reason $gated[0].Ed) }
         if (-not $rd) { $rd = $d }          # nothing was read (every value is one this edition ignores): the reason is the reading
-        return @{ State = 'NA'; Read = $rd; Detail = $d; Vals = $vl }
+        return @{ State = 'NA'; Read = $rd; Detail = $d; Vals = $vl; Left = $left }
     }
+    # the apps it can remove that are still here, on a card whose switch is in place: said, so the card does not look finished
+    if ($off -eq 0 -and $left -and -not $wDecide) { $note = (' (still on this PC: {0}; Apply all and the presets ask before removing anything)' -f $left) + $note }
     if ($gated.Count) {
         # one reason when every left-out value has the same one; otherwise the details window gives each value its own
         $gWhy = @($gated | ForEach-Object { Ed-Reason $_.Ed } | Select-Object -Unique)
@@ -1981,11 +2081,11 @@ function Get-PartsState {
         if ($lOff -gt 0) { $note = (' ({0} registry value{1} that go{2} with it not written yet; Apply all writes {3})' -f $lOff, $(if ($lOff -gt 1) { 's' } else { '' }), $(if ($lOff -gt 1) { '' } else { 'es' }), $(if ($lOff -gt 1) { 'them' } else { 'it' })) + $note }
         # (build 127) applied only because nothing is set and Windows already has it so: that is the Windows default for this PC. A value
         # that goes with the switch (pLock) and is set keeps it an ordinary applied setting
-        if ($defOn -gt 0 -and $defOn -eq $on -and $lOn -eq 0) { return @{ State = 'On'; Read = $rd; Detail = 'Already so: nothing is set, and Windows has it this way on this PC (its default here)' + $note; Vals = $vl; AtDef = $true } }
-        return @{ State = 'On';  Read = $rd; Detail = 'Applied' + $note; Vals = $vl }
+        if ($defOn -gt 0 -and $defOn -eq $on -and $lOn -eq 0) { return @{ State = 'On'; Read = $rd; Detail = 'Already so: nothing is set, and Windows has it this way on this PC (its default here)' + $note; Vals = $vl; AtDef = $true; Left = $left } }
+        return @{ State = 'On';  Read = $rd; Detail = 'Applied' + $note; Vals = $vl; Left = $left }
     }
-    if ($onI -eq 0 -and $lOnI -eq 0)  { return @{ State = 'Off'; Read = $rd; Diff = $df; Detail = $(if ($t.Once) { 'Ready to run' } else { 'Not applied' }) + $note; Vals = $vl } }
-    return @{ State = 'Partial'; Read = $rd; Diff = $df; Detail = ("Partly applied: {0} of {1} parts" -f ($on + $lOn), ($on + $off + $lOn + $lOff)) + $note; Vals = $vl }
+    if ($onI -eq 0 -and $lOnI -eq 0)  { return @{ State = 'Off'; Read = $rd; Diff = $df; Detail = $(if ($t.Once) { 'Ready to run' } else { 'Not applied' }) + $note; Vals = $vl; Left = $left } }
+    return @{ State = 'Partial'; Read = $rd; Diff = $df; Detail = ("Partly applied: {0} of {1} parts" -f ($on + $lOn), ($on + $off + $lOn + $lOff)) + $note; Vals = $vl; Left = $left }
 }
 # One value of a setting that is not the way the setting sets it, as one line for the window: what it is (the part's kind), where, what
 # it is now and what the setting sets, separated by tabs; a custom part, which has no such pieces, gives its whole reading instead
@@ -2043,6 +2143,24 @@ function Take-Snapshot {
     return $snap
 }
 
+# (build 128) A card that other cards were merged into (MergedInto) can have a record that came from one of them: it holds only what that
+# card changed. Before anything is changed, the values of the card's other parts are added as they are now, so switching the card back or
+# Reset all finds what this PC had for each of them (pRegPrev values, optional features, capabilities). An entry that is already in the
+# record is never replaced. True when something was added.
+function Complete-Snapshot {
+    param($t, $snap)
+    if (-not ($snap -is [hashtable])) { return $false }
+    $now = Take-Snapshot $t
+    $added = $false
+    foreach ($kind in @('Reg', 'Svc', 'Task', 'Fw', 'Bind', 'Feat', 'Cap', 'Custom')) {
+        $src = $now[$kind]
+        if (-not ($src -is [hashtable]) -or $src.Count -eq 0) { continue }
+        if (-not ($snap[$kind] -is [hashtable])) { $snap[$kind] = @{} }
+        foreach ($k in @($src.Keys)) { if (-not $snap[$kind].ContainsKey($k)) { $snap[$kind][$k] = $src[$k]; $added = $true } }
+    }
+    return $added
+}
+
 # --------------------------------------------------------------- apply -------
 function Apply-Part {
     param($p, $snap)
@@ -2054,6 +2172,7 @@ function Apply-Part {
                 if ($null -ne $p.Reset) { [void](Reg-Write $p.Path $p.Name $p.Reset $p.Type) } else { [void](Reg-Remove $p.Path $p.Name) }
                 return
             }
+            if ($p.If -and -not (Test-PartIf $p)) { return }          # (build 128) its app is not on this PC: Invoke-TweakApply says so once
             if ($c.Exists -and $c.Kind -eq $p.Type -and (Reg-Equal $c.Value $p.Value $p.Type)) { return }
             [void](Reg-Write $p.Path $p.Name $p.Value $p.Type -Soft:([bool]$p.Soft))
         }
@@ -2061,28 +2180,35 @@ function Apply-Part {
         'svc' {
             if ($p.SkipIf -and (& $p.SkipIf)) { Say ("  service {0} left alone ({1})" -f $p.Name, $p.SkipWhy) 'Yellow'; return }
             $c = Svc-Read $p.Name
-            if ($null -eq $c) { return }
+            if ($null -eq $c) { Say ("  service {0} is not on this PC: skipped" -f $p.Name) 'DarkGray'; return }
             if (Svc-IsApplied $c $p) { return }
             Svc-Write $p.Name (Svc-Decode $p.Set)
         }
         'task' {
             $c = Task-Read $p.Path
-            if ($null -eq $c -or -not $c.Enabled) { return }
+            if ($null -eq $c) { Say ("  scheduled task {0} is not on this PC: skipped" -f $p.Path) 'DarkGray'; return }
+            if (-not $c.Enabled) { return }
             Task-Write $p.Path $false
         }
         'fw' {
             $r = @(Fw-Rules $p.Group)
-            if ($r.Count -eq 0) { return }
+            if ($r.Count -eq 0) { Say ("  firewall rules '{0}': none on this PC, skipped" -f $p.Group) 'DarkGray'; return }
             Fw-DisableGroup $p.Group
         }
         'bind' {
-            foreach ($b in @(Bind-Read $p.Comp)) { if ($b.Enabled) { Bind-Set $b.Name $p.Comp $false } }
+            $bl = @(Bind-Read $p.Comp)
+            if ($bl.Count -eq 0) { Say ("  network adapter item {0}: no adapter has it, skipped" -f $p.Comp) 'DarkGray'; return }
+            foreach ($b in $bl) { if ($b.Enabled) { Bind-Set $b.Name $p.Comp $false } }
         }
         'feat' {
-            if ((Feat-State $p.Name) -eq 'Enabled') { Feat-Set $p.Name $false }
+            $fs = Feat-State $p.Name
+            if (-not $fs) { Say ("  Windows feature {0} is not on this PC: skipped" -f $p.Name) 'DarkGray'; return }
+            if ($fs -eq 'Enabled') { Feat-Set $p.Name $false }
         }
         'cap' {
-            foreach ($c in @(Cap-List $p.Pattern)) { if ($c.State -eq 'Installed') { Cap-Set $c.Name $false } }
+            $cl = @(Cap-List $p.Pattern)
+            if ($cl.Count -eq 0) { Say ("  Windows capability {0} is not on this PC: skipped" -f $p.Pattern) 'DarkGray'; return }
+            foreach ($c in $cl) { if ($c.State -eq 'Installed') { Cap-Set $c.Name $false } }
         }
         'appx' {
             $m = Appx-Matches $p.Patterns
@@ -2097,7 +2223,7 @@ function Apply-Part {
             foreach ($k in $m.Prov.Keys) {
                 if (-not $DryRun) { Remove-AppxProvisionedPackage -Online -PackageName $k -ErrorAction SilentlyContinue | Out-Null }
             }
-            if ($DryRun -and ($m.Pkgs.Count + $m.Prov.Count) -eq 0) { Say '  (no matching apps installed)' 'DarkGray' }
+            if (($m.Pkgs.Count + $m.Prov.Count) -eq 0) { Say ("  apps {0}: none on this PC, skipped" -f ((@($p.Patterns) | ForEach-Object { [string]$_ }) -join ', ')) 'DarkGray' }
             $script:Cache.Remove('appx')
             if ($fails.Count) { throw ('Windows did not remove ' + ($fails -join '; ')) }
         }
@@ -2114,7 +2240,8 @@ function Revert-ChoicePart {
 }
 function Invoke-TweakApply {
     # $Choice: for a setting with options, the key of the option to set ('' = the first one that changes something)
-    param($t, [string]$Choice = '')
+    # -Remove: (build 128) the user answered Yes to removing the apps this card removes (its pOneWay parts); without it they are left alone
+    param($t, [string]$Choice = '', [switch]$Remove)
     $script:CurTweak = $t
     if ($t.Once) {
         # an action, not a switch: it runs, and there is no snapshot or undo record
@@ -2129,6 +2256,8 @@ function Invoke-TweakApply {
     $store = Get-Store
     $snap = $store[$t.Id]
     if (-not $snap) { $snap = Take-Snapshot $t; $store[$t.Id] = $snap; Save-Store $store }
+    elseif ((@($script:MergedInto.Values) -contains [string]$t.Id) -and (Complete-Snapshot $t $snap)) { $store[$t.Id] = $snap; Save-Store $store }
+    $fails = @()
     if ($c) {
         # this option's values are set; the values that only another option sets go back to the Windows default
         $mine = @{}
@@ -2137,10 +2266,28 @@ function Invoke-TweakApply {
             if ($mine.ContainsKey((Get-PartId $p))) { Apply-Part $p $snap } else { Revert-ChoicePart $t $p $snap }
         }
     } else {
-        foreach ($p in (Expand-Parts $t)) { Apply-Part $p $snap }
+        $noApp = [ordered]@{}; $kept = @()
+        foreach ($p in (Expand-Parts $t)) {
+            # (build 128) a value for an app that is not on this PC (pIf) is not written; the log names the app once
+            if ($p.If -and -not (Test-PartIf $p)) { $a = [string]$p.IfApp; if ($noApp.Contains($a)) { $noApp[$a] = [int]$noApp[$a] + 1 } else { $noApp[$a] = 1 }; continue }
+            if ($p.OneWay) {
+                # (build 128) a part that removes apps: only after a Yes, and a removal that fails does not stop the next one
+                if (-not $Remove) {
+                    $ws = Get-PartState $p
+                    if ($ws -eq 'Off' -or $ws -eq 'Partial') { $kept += [string]$p.Label }
+                    continue
+                }
+                try { Apply-Part $p $snap } catch { $fails += ([string]$p.Label + ': ' + $_.Exception.Message) }
+                continue
+            }
+            Apply-Part $p $snap
+        }
+        foreach ($a in @($noApp.Keys)) { Say ("  {0} is not on this PC: its {1} value{2} left out" -f $a, $noApp[$a], $(if ($noApp[$a] -gt 1) { 's are' } else { ' is' })) 'DarkGray' }
+        if ($kept.Count) { Say ('  left on this PC (removing them was not chosen for this run): ' + ($kept -join '; ')) 'DarkGray' }
     }
     $store[$t.Id] = $snap
     Save-Store $store
+    if ($fails.Count) { throw ('Windows did not remove everything: ' + ($fails -join '; ')) }
 }
 
 # --------------------------------------------------------------- revert ------
@@ -2162,6 +2309,8 @@ function Revert-Part {
                 if ($null -ne $p.Reset) { [void](Reg-Write $p.Path $p.Name $p.Reset $p.Type) } else { [void](Reg-Remove $p.Path $p.Name); Reg-DropEmptyClassKey $p.Path }
                 return
             }
+            # (build 128) a value for an app that is not on this PC (pIf): only cleaned up when an earlier run left it, never created
+            if ($p.If -and -not (Test-PartIf $p) -and -not (Reg-Read $p.Path $p.Name).Exists) { return }
             # switched back on its card: what Windows Settings writes when its switch is flipped back (build 123)
             if ($p.HasBack -and -not $ToDefault) {
                 [void](Reg-Write $p.Path $p.Name $p.Back $p.Type -Soft:([bool]$p.Soft))
@@ -2247,7 +2396,12 @@ function Invoke-TweakRevert {
     # The record is only consulted for what Windows has no fixed default for (see Revert-Part: optional features, Windows capabilities,
     # the firewall fallback) and for what this app created itself (a power plan); every value goes back to the Windows default.
     try {
-        foreach ($p in (Expand-Parts $t)) { if ($t.Choices) { Revert-ChoicePart $t $p $snap } else { Revert-Part $p $snap ([bool]$ToDefault) } }
+        $oneWay = $false
+        foreach ($p in (Expand-Parts $t)) {
+            if ($p.OneWay) { $oneWay = $true; continue }          # (build 128) removed apps stay removed (see pOneWay)
+            if ($t.Choices) { Revert-ChoicePart $t $p $snap } else { Revert-Part $p $snap ([bool]$ToDefault) }
+        }
+        if ($oneWay) { Say '  apps are never put back from here: whatever this card removed stays removed (the Microsoft Store has most of them)' 'DarkGray' }
     } finally { $script:RevertToDefault = $false }
 }
 function Remove-Snapshot {
@@ -2281,6 +2435,7 @@ function Describe-Tweak {
             if ([string]$p.T -eq 'reg') { $lines += ("{0}\{1} = {2}    [left out on {3}: {4}]" -f $p.Path, $p.Name, $p.Value, (Ed-ClassName (Get-WinEdition).Class), (Ed-Reason $p.Ed)) }
             continue
         }
+        $n0 = $lines.Count
         switch ($p.T) {
             'reg'    {
                 if ($p.Old) {
@@ -2302,6 +2457,13 @@ function Describe-Tweak {
             'cap'    { $lines += ("Windows capability {0}: removed" -f $p.Pattern) }
             'appx'   { foreach ($x in $p.Patterns) { $lines += ("app {0}: removed" -f $x) } }
             'custom' { if ($p.Info) { $lines += $p.Info } }
+        }
+        # (build 128) the marks of pIf and pOneWay, on the lines this part just added
+        if (($p.If -or $p.OneWay) -and $lines.Count -gt $n0) {
+            for ($i = $n0; $i -lt $lines.Count; $i++) {
+                if ($p.If) { $lines[$i] = [string]$lines[$i] + ('    [only when {0} is on this PC]' -f [string]$p.IfApp) }
+                if ($p.OneWay) { $lines[$i] = [string]$lines[$i] + '    [only after a Yes to removing it; switching the card back does not put it back]' }
+            }
         }
     }
     return $lines
@@ -2427,7 +2589,7 @@ function Invoke-Scan {
             $i++
             $r = $null
             try { $r = Get-TweakState $t } catch { $r = @{ State = 'Unknown'; Detail = "Could not check: $($_.Exception.Message)" } }
-            Emit 'state' $t.Id $r.State $r.Detail '' 'Gray' $i $n ([string]$r.Choice) ([string]$r.Read) (Get-MineText $r.State $store $t.Id) ([string]$r.Diff) ([string]$r.Vals) ([bool]$r.AtDef)
+            Emit 'state' $t.Id $r.State $r.Detail '' 'Gray' $i $n ([string]$r.Choice) ([string]$r.Read) (Get-MineText $r.State $store $t.Id) ([string]$r.Diff) ([string]$r.Vals) ([bool]$r.AtDef) ([string]$r.Left)
             $moved = $clock.Elapsed.TotalSeconds
         }
         [void](Pre-Note)
@@ -2508,6 +2670,7 @@ function Invoke-Plan {
                 $verb = 'Setting'; $shown = ('{0} to {1}' -f $t.Name, $cc.Label)
             } catch { $failed = $_.Exception.Message }
         }
+        if ($t.Removes -and -not $undo -and -not $activate -and -not $reinstall -and [bool]$item.RemoveApps) { $shown += ' (and the apps you said Yes to removing)' }
         Emit 'item' $t.Id 'running' '' '' 'Cyan' $i $total
         Say ("`n[{0}/{1}] {2}: {3}" -f $i, $total, $verb, $shown) 'Cyan'
         $Error.Clear()
@@ -2540,7 +2703,7 @@ function Invoke-Plan {
         } else {
             try {
                 $script:RunResult = ''
-                if ($undo) { Invoke-TweakRevert $t -ToDefault:([bool]$item.Default) } else { Invoke-TweakApply $t $choiceKey }
+                if ($undo) { Invoke-TweakRevert $t -ToDefault:([bool]$item.Default) } else { Invoke-TweakApply $t $choiceKey -Remove:([bool]$item.RemoveApps) }
             } catch { $failed = $_.Exception.Message }
         }
         $errs = @($Error | ForEach-Object { $_.Exception.Message } | Select-Object -Unique | Select-Object -First 5)
@@ -2572,13 +2735,13 @@ function Invoke-Plan {
             if ($t.Reboot) { $reboot += $t.Name }
             Emit 'item' $t.Id 'failed' ('Still shows as: ' + $after.Detail) '' 'Yellow' $i $total
         }
-        Emit 'state' $t.Id $after.State $after.Detail '' 'Gray' $i $total ([string]$after.Choice) ([string]$after.Read) (Get-MineText $after.State (Get-Store) $t.Id) ([string]$after.Diff) ([string]$after.Vals) ([bool]$after.AtDef)
+        Emit 'state' $t.Id $after.State $after.Detail '' 'Gray' $i $total ([string]$after.Choice) ([string]$after.Read) (Get-MineText $after.State (Get-Store) $t.Id) ([string]$after.Diff) ([string]$after.Vals) ([bool]$after.AtDef) ([string]$after.Left)
         # a power plan was installed, deleted or made active: which plan is active may have changed, so every plan switch is read again
         if ($t.Plan) {
             foreach ($o in @($script:Catalog | Where-Object { $_.Plan -and $_.Id -ne $t.Id })) {
                 Clear-CacheFor $o
                 $oa = Get-TweakState $o
-                Emit 'state' $o.Id $oa.State $oa.Detail '' 'Gray' $i $total ([string]$oa.Choice) ([string]$oa.Read) (Get-MineText $oa.State (Get-Store) $o.Id) ([string]$oa.Diff) ([string]$oa.Vals) ([bool]$oa.AtDef)
+                Emit 'state' $o.Id $oa.State $oa.Detail '' 'Gray' $i $total ([string]$oa.Choice) ([string]$oa.Read) (Get-MineText $oa.State (Get-Store) $o.Id) ([string]$oa.Diff) ([string]$oa.Vals) ([bool]$oa.AtDef) ([string]$oa.Left)
             }
         }
     }
@@ -4368,11 +4531,14 @@ function Custom-DefenderSamples-Snapshot {
 }
 function Custom-DefenderSamples-Apply {
     param($p, $mine)
+    # (build 128) only where Windows Security (Defender) is there to be asked
+    if (-not (Mp-Read)) { Say '  Windows Security (Defender) is not available on this PC: automatic sample submission left alone' 'DarkGray'; return }
     if ($DryRun) { Say '  [dry] Windows Security: automatic sample submission off (Always prompt)' 'DarkGray'; return }
     if (Mp-WriteSamples 'AlwaysPrompt') { Say '  Windows Security: automatic sample submission off (Always prompt)' 'DarkGray' }
 }
 function Custom-DefenderSamples-Revert {
     param($p, $mine)
+    if (-not (Mp-Read)) { Say '  Windows Security (Defender) is not available on this PC: automatic sample submission left alone' 'DarkGray'; return }
     if ($DryRun) { Say '  [dry] Windows Security: automatic sample submission on (Send safe samples, the Windows default)' 'DarkGray'; return }
     if (Mp-WriteSamples 'SendSafeSamples') { Say '  Windows Security: automatic sample submission on (Send safe samples, the Windows default)' 'DarkGray' }
 }
@@ -4806,6 +4972,8 @@ function Custom-AcmApps-Revert {
 #   1. the package's family is marked deprovisioned (AppxAllUserStore\Deprovisioned\<family>, the key Windows itself writes when a
 #      provisioned app is removed), so Windows does not install it again for new accounts or with an update
 #   2. Windows' own "not removable" mark is taken off (Set-NonRemovableAppsPolicy -NonRemovable 0, on the Windows versions that have it)
+#   2b. (build 128, as RemoveWindowsAI does it) its entry under AppxAllUserStore\InboxApplications is deleted, so Windows no longer treats it
+#      as a protected built-in app that it registers again; the copy kept for new accounts gets the marks of steps 1 to 3 before it is removed
 #   3. it is marked end of life for SYSTEM (S-1-5-18), every account that has an app store entry, and every account it is installed for
 #   4. it is removed for all users, else for each account it is installed for (Appx-RemoveOne), and its provisioned copy is removed
 #   5. the end-of-life marks are taken out again: left in place they can stop Windows Update from installing updates
@@ -4891,6 +5059,22 @@ function Appx-NonRemovableOff {
     try { Set-NonRemovableAppsPolicy -Online -PackageFamilyName $Family -NonRemovable 0 -ErrorAction Stop | Out-Null; return '' }
     catch { Drop-Error $_; return ('Windows kept its "not removable" mark: ' + $_.Exception.Message) }
 }
+# Build 128 (Tyler: "Do it the way removewindowsAI does it"): the package's entry under AppxAllUserStore\InboxApplications is deleted, the
+# step RemoveWindowsAI takes for these packages. While that entry is there Windows treats the package as a protected built-in app and can
+# register it again for an account; without it Windows no longer does. Only the one key named after this exact package is deleted (never
+# the InboxApplications key itself or another package's), and it is not put back. '' when it was not there or is gone, else the reason.
+function Appx-InboxRemove {
+    param([string]$Full)
+    if ($DryRun) { return '' }
+    if ($Full -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*_[A-Za-z0-9._~-]+$' -or $Full -match '[\\*?]') { return 'its built-in app entry was not touched: not a package name' }
+    $k = $script:AppxStore + '\InboxApplications\' + $Full
+    if (-not (Test-Path -LiteralPath $k)) { return '' }
+    try {
+        Remove-Item -LiteralPath $k -Recurse -Force -ErrorAction Stop
+        Say '  its built-in app entry (AppxAllUserStore\InboxApplications) is removed, so Windows does not register it again' 'DarkGray'
+        return ''
+    } catch { Drop-Error $_; return ('Windows kept its built-in app entry: ' + $_.Exception.Message) }
+}
 function Custom-AiCore-Detect {
     param($p)
     $m = Ai-CoreFind
@@ -4918,6 +5102,7 @@ function Custom-AiCore-Apply {
         $fam = Appx-FamilyOf $full
         $r = Appx-DeprovMark $fam; if ($r) { $notes += $r }
         $r = Appx-NonRemovableOff $fam; if ($r) { $notes += $r }
+        $r = Appx-InboxRemove $full; if ($r) { $notes += $r }
         $sids = @(Ai-CoreSids $full)
         $why = ''
         try {
@@ -4962,7 +5147,25 @@ function Custom-AiCore-Apply {
         }
     }
     foreach ($k in @($m.Prov.Keys)) {
-        if (-not $DryRun) { Remove-AppxProvisionedPackage -Online -PackageName $k -ErrorAction SilentlyContinue | Out-Null }
+        if ($DryRun) { continue }
+        # build 128, the way RemoveWindowsAI does it: the copy kept for new accounts gets the same marks first (deprovisioned, "not removable"
+        # off, end of life for SYSTEM and every account with an app store entry), is removed for all users, and the marks come out again
+        $pfam = Appx-FamilyOf $k
+        [void](Appx-DeprovMark $pfam)
+        [void](Appx-NonRemovableOff $pfam)
+        $psids = @('S-1-5-18'); foreach ($s in @(Appx-StoreSids)) { if ($s -and $psids -notcontains $s) { $psids += [string]$s } }
+        try {
+            foreach ($sid in $psids) { [void](Appx-EolMark $sid $k) }
+            $n0 = $Error.Count
+            try { Remove-AppxProvisionedPackage -Online -PackageName $k -AllUsers -ErrorAction Stop | Out-Null }
+            catch {
+                try { Remove-AppxProvisionedPackage -Online -PackageName $k -ErrorAction Stop | Out-Null }
+                catch { Say ('  ! the copy kept for new accounts ({0}) was not removed: {1}' -f $k, (([string]$_.Exception.Message -split "`r?`n")[0])) 'Yellow' }
+            }
+            Drop-ErrorsSince $n0
+        } finally {
+            foreach ($sid in $psids) { Appx-EolClear $sid $k }
+        }
     }
     $script:Cache.Remove('appx')
     if ($fails.Count) { throw ('Windows did not remove ' + ($fails -join '; ')) }
@@ -5553,9 +5756,16 @@ $pol  = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows'
 $adv  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
 
 # ------------------------------------------------------------ Privacy ---------
-Add-Tweak -Id 'telemetry' -Cat $cPriv -Inv -Def 'On' -Preset -Name 'Optional diagnostic data' `
-    -Desc 'On: Windows sends optional diagnostic data to Microsoft, as it does by default ("Send optional diagnostic data" in Settings > Privacy and security > Diagnostics & feedback is on). Off: that switch is off, the same as in Settings, so only required diagnostic data is sent. The switch writes 1 in its three values when off, 3 when on. Off also sets the diagnostic data Group Policy to Required (AllowTelemetry = 1), so Settings shows the switch as managed by your organization and it cannot be turned back on there (Windows Insider builds need optional diagnostic data, so they stop coming while this is off), and the diagnostic policies that have no switch in Settings: Windows Error Reporting, the Customer Experience Improvement Program, app inventory collection and remote diagnostic-config downloads are turned off, the device name is kept out of diagnostic data, diagnostic log and dump collection are limited and no extra data is sent with an error report. Switching it back on turns the switch on and removes those policies; Reset all removes them and puts back the switch values this PC had.' `
+# Build 128 (Tyler: "consolidate all of our telemetry into one card called Remove Windows Telemetry"): the cards for diagnostic data, feedback,
+# the advertising ID, activity history, inking and typing, the language list and app tracking, device info from the internet, Defender's
+# telemetry and sample sending, the telemetry scheduled tasks and the telemetry services are this one card (their old ids are in MergedInto).
+# Its switch is the removal: On = applied (Windows' telemetry off), Off = how Windows ships it. Each part is only changed where it is on this
+# PC: a service or scheduled task the PC does not have reads "not on this PC" and is skipped, and the Defender parts are left out where
+# Windows Security (Defender) is not there (pIf).
+Add-Tweak -Id 'remove-telemetry' -Cat $cPriv -Def 'Off' -Preset -Risk 'note' -Name 'Remove Windows Telemetry' `
+    -Desc 'Off (the Windows default): Windows sends diagnostic data, error reports and usage data to Microsoft, apps can use your advertising ID, and the telemetry scheduled tasks and services run. On: all of that is turned off in one go. Each part is only changed where it is on this PC: a service or scheduled task this PC does not have (the Office tasks on a PC without Office, for example) is skipped and the reading says it is not on this PC, and the Defender parts are left out where Windows Security (Defender) is not there. What On changes: Diagnostic data: "Send optional diagnostic data" (Settings > Privacy and security > Diagnostics & feedback) is off, so only required diagnostic data is sent, and the diagnostic data Group Policy is set to Required, so Settings shows it as managed by your organization (Windows Insider builds need optional diagnostic data, so they stop coming while this is on). Windows Error Reporting, the Customer Experience Improvement Program, app inventory collection and remote diagnostic-config downloads are turned off, the device name is kept out of diagnostic data, diagnostic log and dump collection are limited and no extra data is sent with an error report. Feedback: "Feedback frequency" is set to Never, with the policy that hides feedback notifications. Advertising: apps can no longer use your advertising ID and tips and ads are not tailored to your diagnostic data, with the two policies that keep it so for every account. Activity history (the old Timeline) is no longer recorded or uploaded. Inking, typing and speech: the custom inking and typing dictionary, typing insights, "Improve inking and typing" and online speech recognition are off, with the policies that stop handwriting samples and handwriting error reports from being sent and keep online speech recognition off for every account. Voice typing (Win+H) uses online speech recognition, so it does not work while this is on. Websites cannot read your language list, and Start no longer tracks which apps you launch. Device info: Windows no longer downloads device names, pictures and maker apps when you plug in hardware ("No" in System Properties > Hardware > Device Installation Settings, with its policy); drivers still come from Windows Update or your own installer, and a new device may show with a generic icon and name. Defender: automatic sample submission is off, the same as the switch in Windows Security, so Defender asks before it sends a file (the policy earlier Headroom builds wrote for it is removed), and the Defender Core Service''s telemetry and experiments are off by policy. Microsoft recommends leaving those two on, because turning them off can slow how quickly it spots problems such as false alarms; with Tamper Protection on, Windows may refuse them, and the log then says so. Windows Security keeps scanning and updating as normal. Scheduled tasks: the compatibility appraiser and the other Application Experience tasks, the Customer Experience Improvement Program tasks, disk diagnostics, feedback, error reporting, the Autochk proxy, Software Quality Metrics, Data Usage and the four Office telemetry agent tasks are disabled. One of them (StartupAppTask) measures how much each startup app slows down sign-in, so Task Manager''s Startup apps page can show "Not measured" in its Startup impact column. Services: Connected User Experiences and Telemetry (DiagTrack), WAP push message routing, the diagnostics hub collector, Windows Error Reporting, the Inventory and Compatibility Appraisal service and Microsoft Usage and Quality Insights are disabled. Switching it off puts all of it back: the switches Settings has go back on the way Settings does it, the policies are removed, and the tasks and services get back the start types Windows gives them. Reset all puts back the Windows defaults, with the diagnostic data and advertising values this PC had.' `
     -Parts @(
+        # --- diagnostic data (was "Optional diagnostic data", id telemetry) ---
         # "Send optional diagnostic data" off in Settings > Privacy and security > Diagnostics & feedback: the three values that switch writes
         # (it writes 3 in all three when it is on; undo puts back what this PC had)
         pBack 3 (pRegPrev 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\DataCollection' 'AllowTelemetry' 1)
@@ -5574,60 +5784,14 @@ Add-Tweak -Id 'telemetry' -Cat $cPriv -Inv -Def 'On' -Preset -Name 'Optional dia
         pLock (pReg "$pol\Windows Error Reporting" 'Disabled' 1)
         pLock (pReg 'HKLM:\SOFTWARE\Policies\Microsoft\PCHealth\ErrorReporting' 'DoReport' 0)
         pLock (pReg 'HKCU:\Software\Microsoft\Windows\Windows Error Reporting' 'DontSendAdditionalData' 1)
-    )
-
-Add-Tweak -Id 'telemetry-tasks' -Cat $cPriv -Inv -Def 'On' -Preset -Name 'Telemetry scheduled tasks' `
-    -Desc 'On: the scheduled tasks that gather data for Microsoft in the background are enabled, as Windows has them. These are the compatibility appraiser and the other Application Experience tasks, the Customer Experience Improvement Program tasks, disk diagnostics, feedback, error reporting and the Autochk proxy. Off: those tasks are disabled. Side effect: one of them (StartupAppTask) is what measures how much each startup app slows down sign-in, so Task Manager''s Startup apps page can show "Not measured" in its Startup impact column. Switching this back on lets Windows measure it again.' `
-    -Parts @(
-        pTask '\Microsoft\Windows\Application Experience\Microsoft Compatibility Appraiser'
-        pTask '\Microsoft\Windows\Application Experience\ProgramDataUpdater'
-        pTask '\Microsoft\Windows\Application Experience\StartupAppTask'
-        pTask '\Microsoft\Windows\Application Experience\MareBackup'
-        pTask '\Microsoft\Windows\Customer Experience Improvement Program\Consolidator'
-        pTask '\Microsoft\Windows\Customer Experience Improvement Program\UsbCeip'
-        pTask '\Microsoft\Windows\DiskDiagnostic\Microsoft-Windows-DiskDiagnosticDataCollector'
-        pTask '\Microsoft\Windows\Feedback\Siuf\DmClient'
-        pTask '\Microsoft\Windows\Feedback\Siuf\DmClientOnScenarioDownload'
-        pTask '\Microsoft\Windows\Windows Error Reporting\QueueReporting'
-        pTask '\Microsoft\Windows\Autochk\Proxy'
-    )
-
-# build 124: from the Testing page, next to the telemetry tasks; ordinary cards
-Add-Tweak -Id 'task-sqm' -Cat $cPriv -Inv -Def 'On' -Name 'Scheduled task: Software Quality Metrics' `
-    -Desc 'On: the scheduled task that gathers software-quality and reliability data for Microsoft is enabled. Off: the task is disabled. If this PC does not have the task the setting reads as not available.' `
-    -Parts @(
-        pTask '\Microsoft\Windows\PI\Sqm-Tasks'
-    )
-
-Add-Tweak -Id 'task-officetelemetry' -Cat $cPriv -Inv -Def 'On' -Name 'Scheduled task: Office telemetry' `
-    -Desc 'On: the four Office telemetry agent tasks (OfficeTelemetryAgentLogOn and OfficeTelemetryAgentFallBack, each with a 2016 version) that collect and upload Office usage data are enabled. Off: all four are disabled. Office itself keeps working. A PC without Microsoft Office does not have the tasks; the setting then reads as not available.' `
-    -Parts @(
-        pTask '\Microsoft\Office\OfficeTelemetryAgentFallBack'
-        pTask '\Microsoft\Office\OfficeTelemetryAgentFallBack2016'
-        pTask '\Microsoft\Office\OfficeTelemetryAgentLogOn'
-        pTask '\Microsoft\Office\OfficeTelemetryAgentLogOn2016'
-    )
-Add-Tweak -Id 'task-pca' -Cat $cPriv -Inv -Def 'On' -Name 'Scheduled task: Compatibility Assistant' `
-    -Desc 'On: the Program Compatibility Assistant task (PcaPatchDbTask) that keeps its list of known program-compatibility fixes up to date is enabled. Off: the task is disabled. The list stays as it is; the "this program might not have installed correctly" prompts for old software can then be out of date. If this PC does not have the task the setting reads as not available.' `
-    -Parts @(
-        pTask '\Microsoft\Windows\Application Experience\PcaPatchDbTask'
-    )
-
-Add-Tweak -Id 'task-dusm' -Cat $cPriv -Inv -Def 'On' -Name 'Scheduled task: Data usage' `
-    -Desc 'On: the Data Usage task (DUSM), which belongs with the data usage meter shown in Settings > Network & internet > Data usage, is enabled. Off: the task is disabled. "Data usage meter service" under Services is a separate setting. If this PC does not have the task the setting reads as not available.' `
-    -Parts @(
-        pTask '\Microsoft\Windows\DUSM\dusmtask'
-    )
-
-Add-Tweak -Id 'task-familysafety' -Cat $cPriv -Inv -Def 'On' -Name 'Scheduled task: Family Safety monitor' `
-    -Desc 'On: the Microsoft Family Safety task (parental controls and screen-time limits) is enabled. Off: the task is disabled. It only matters if this PC is used by a child account in a Microsoft family group. If this PC does not have the task the setting reads as not available.' `
-    -Parts @(
-        pTask '\Microsoft\Windows\Shell\FamilySafetyMonitor'
-    )
-
-Add-Tweak -Id 'ads' -Cat $cPriv -Inv -Def 'On' -Preset -Name 'Advertising ID and tailored experiences' `
-    -Desc 'On: apps can use your advertising ID and Microsoft can tailor tips and ads (the Windows default). Off: apps can no longer use your advertising ID and tips and ads are not tailored. Microsoft no longer uses your diagnostic data to tailor tips and ads. Off also sets two Group Policy values that turn off the advertising ID for every account on this PC and stop Microsoft from using your diagnostic data to tailor tips and ads, so Settings shows those switches as managed by your organization. Switching it back on, and Reset all, remove them again.' `
-    -Parts @(
+        # --- feedback (was "Feedback pop-ups", id feedback): "Feedback frequency" set to Never ---
+        pReg 'HKCU:\Software\Microsoft\Siuf\Rules' 'NumberOfSIUFInPeriod' 0
+        # "Never" in Settings also removes the period that "Once a day" / "Once a week" / "Always" set (no Headroom build ever wrote it;
+        # build 128: the reading and the details say why it is removed instead of "an earlier Headroom build wrote it")
+        pRegOld 'HKCU:\Software\Microsoft\Siuf\Rules' 'PeriodInNanoSeconds' $null $null 'QWord' 'Settings removes it when "Feedback frequency" is set to Never'
+        # (build 126: was the "reg-feedback" box, "Disable in registry")
+        pLock (pReg "$pol\DataCollection" 'DoNotShowFeedbackNotifications' 1)
+        # --- advertising ID and tailored experiences (was id ads) ---
         pReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo' 'Enabled' 0 1
         pReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy' 'TailoredExperiencesWithDiagnosticDataEnabled' 0 1
         # the copy of the same switch that the Settings app keeps in its own store (undo: what the PC had)
@@ -5635,30 +5799,11 @@ Add-Tweak -Id 'ads' -Cat $cPriv -Inv -Def 'On' -Preset -Name 'Advertising ID and
         # (build 126: was the "reg-ads" box, "Disable in registry")
         pLock (pReg "$pol\AdvertisingInfo" 'DisabledByGroupPolicy' 1)
         pLock (pReg 'HKCU:\Software\Policies\Microsoft\Windows\CloudContent' 'DisableTailoredExperiencesWithDiagnosticData' 1)
-    )
-
-Add-Tweak -Id 'activity' -Cat $cPriv -Inv -Def 'On' -Preset -Name 'Activity history' `
-    -Desc 'On: Windows records what you open and do (the old Timeline) and can upload it. Off: Windows stops recording and uploading it.' `
-    -Parts @(
+        # --- activity history (was id activity) ---
         pReg "$pol\System" 'PublishUserActivities' 0
         pReg "$pol\System" 'EnableActivityFeed' 0
         pReg "$pol\System" 'UploadUserActivities' 0
-    )
-
-Add-Tweak -Id 'feedback' -Cat $cPriv -Inv -Def 'On' -Preset -Name 'Feedback pop-ups' `
-    -Desc 'On: Windows asks you for feedback now and then. Off: "Feedback frequency" in Settings > Privacy and security > Diagnostics & feedback is set to Never, so Windows no longer asks you for feedback. Off also sets the "Do not show feedback notifications" Group Policy (DoNotShowFeedbackNotifications = 1), so "Feedback frequency" in Settings shows as managed by your organization. Switching it back on, and Reset all, remove it again.' `
-    -Parts @(
-        pReg 'HKCU:\Software\Microsoft\Siuf\Rules' 'NumberOfSIUFInPeriod' 0
-        # "Never" in Settings also removes the period that "Once a day" / "Once a week" / "Always" set (no Headroom build ever wrote it;
-        # build 128: the reading and the details say why it is removed instead of "an earlier Headroom build wrote it")
-        pRegOld 'HKCU:\Software\Microsoft\Siuf\Rules' 'PeriodInNanoSeconds' $null $null 'QWord' 'Settings removes it when "Feedback frequency" is set to Never'
-        # (build 126: was the "reg-feedback" box, "Disable in registry")
-        pLock (pReg "$pol\DataCollection" 'DoNotShowFeedbackNotifications' 1)
-    )
-
-Add-Tweak -Id 'inking' -Cat $cPriv -Inv -Def 'On' -Preset -Name 'Inking, typing and speech data collection' `
-    -Desc 'On: Windows may collect what you type and write to personalise suggestions, and online speech recognition is on. Off: that collection is stopped and your consent to online speech recognition is withdrawn (the "Custom inking and typing dictionary" and "Online speech recognition" switches in Settings are off). Typing insights (the statistics Windows keeps about your typing) are turned off as well, and so is the "Improve inking and typing" switch that sends your inking and typing samples to Microsoft. Switching it back on turns those switches on again, the same as in Settings, online speech recognition included; Reset all puts back the Windows defaults. Off also sets the "Allow users to enable online speech recognition services" Group Policy to off (AllowInputPersonalization = 0), which keeps online speech recognition and input personalization off for every account on this PC and shows those switches as managed by your organization; voice typing (Win+H) uses online speech recognition, so it does not work while this is off. It also sets the two policies that stop handwriting samples and handwriting error reports from being sent to Microsoft (Settings has no switch for those). Switching it back on, and Reset all, remove those policies again.' `
-    -Parts @(
+        # --- inking, typing and speech data collection (was id inking) ---
         pReg 'HKCU:\Software\Microsoft\InputPersonalization' 'RestrictImplicitInkCollection' 1 0
         pReg 'HKCU:\Software\Microsoft\InputPersonalization' 'RestrictImplicitTextCollection' 1 0
         pReg 'HKCU:\Software\Microsoft\InputPersonalization\TrainedDataStore' 'HarvestContacts' 0 1
@@ -5671,6 +5816,58 @@ Add-Tweak -Id 'inking' -Cat $cPriv -Inv -Def 'On' -Preset -Name 'Inking, typing 
         pLock (pReg "$pol\HandwritingErrorReports" 'PreventHandwritingErrorReports' 1)
         # (build 126: was the "reg-inputpers" box, "Disable in registry")
         pLock (pReg 'HKLM:\SOFTWARE\Policies\Microsoft\InputPersonalization' 'AllowInputPersonalization' 0)
+        # --- language list sharing and app tracking (was id tracking) ---
+        pReg 'HKCU:\Control Panel\International\User Profile' 'HttpAcceptLanguageOptOut' 1
+        pReg $adv 'Start_TrackProgs' 0 1
+        # --- device info and apps from the internet (was id device-metadata) ---
+        # "No" in System Properties > Hardware > Device Installation Settings ("Yes" writes 0)
+        pReg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Device Metadata' 'PreventDeviceMetadataFromNetwork' 1 0
+        # (build 126: was the "reg-devicemetadata" box, "Disable in registry")
+        pLock (pReg "$pol\Device Metadata" 'PreventDeviceMetadataFromNetwork' 1)
+        # --- Defender (was ids defender-core and defender-samples), only where Windows Security (Defender) is on this PC ---
+        pIf 'Test-DefenderPresent' 'Windows Security (Defender)' (pReg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Features' 'DisableCoreServiceECSIntegration' 1)
+        pIf 'Test-DefenderPresent' 'Windows Security (Defender)' (pReg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Features' 'DisableCoreService1DSTelemetry' 1)
+        # build 122: the policy value earlier builds wrote; Windows Security shows the switch as managed while it is there, so it is removed.
+        # It comes first: while the policy is there it, not the switch, decides, so the switch is only set once it is gone.
+        pRegOld 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Spynet' 'SubmitSamplesConsent' 2
+        pCustom 'DefenderSamples' 'Windows Security: automatic sample submission off (Set-MpPreference -SubmitSamplesConsent AlwaysPrompt), only where Windows Security (Defender) is there    (undo: SendSafeSamples, the Windows default)'
+        # --- telemetry scheduled tasks (were ids telemetry-tasks, task-sqm, task-dusm and task-officetelemetry); a task this PC does not have is skipped ---
+        pTask '\Microsoft\Windows\Application Experience\Microsoft Compatibility Appraiser'
+        pTask '\Microsoft\Windows\Application Experience\ProgramDataUpdater'
+        pTask '\Microsoft\Windows\Application Experience\StartupAppTask'
+        pTask '\Microsoft\Windows\Application Experience\MareBackup'
+        pTask '\Microsoft\Windows\Customer Experience Improvement Program\Consolidator'
+        pTask '\Microsoft\Windows\Customer Experience Improvement Program\UsbCeip'
+        pTask '\Microsoft\Windows\DiskDiagnostic\Microsoft-Windows-DiskDiagnosticDataCollector'
+        pTask '\Microsoft\Windows\Feedback\Siuf\DmClient'
+        pTask '\Microsoft\Windows\Feedback\Siuf\DmClientOnScenarioDownload'
+        pTask '\Microsoft\Windows\Windows Error Reporting\QueueReporting'
+        pTask '\Microsoft\Windows\Autochk\Proxy'
+        pTask '\Microsoft\Windows\PI\Sqm-Tasks'
+        pTask '\Microsoft\Windows\DUSM\dusmtask'
+        pTask '\Microsoft\Office\OfficeTelemetryAgentFallBack'
+        pTask '\Microsoft\Office\OfficeTelemetryAgentFallBack2016'
+        pTask '\Microsoft\Office\OfficeTelemetryAgentLogOn'
+        pTask '\Microsoft\Office\OfficeTelemetryAgentLogOn2016'
+        # --- telemetry services (were ids telemetry-svc and svc-telemetry2); a service this PC does not have is skipped ---
+        pSvc 'DiagTrack' 'Disabled' 'Automatic'
+        pSvc 'dmwappushservice' 'Disabled' 'Manual'
+        pSvc 'diagnosticshub.standardcollector.service' 'Disabled' 'Manual'
+        pSvc 'WerSvc' 'Disabled' 'Manual'
+        pSvc 'InventorySvc' 'Disabled' 'Manual'
+        pSvc 'wuqisvc' 'Disabled' 'Manual'
+    )
+
+Add-Tweak -Id 'task-pca' -Cat $cPriv -Inv -Def 'On' -Name 'Scheduled task: Compatibility Assistant' `
+    -Desc 'On: the Program Compatibility Assistant task (PcaPatchDbTask) that keeps its list of known program-compatibility fixes up to date is enabled. Off: the task is disabled. The list stays as it is; the "this program might not have installed correctly" prompts for old software can then be out of date. If this PC does not have the task the setting reads as not available.' `
+    -Parts @(
+        pTask '\Microsoft\Windows\Application Experience\PcaPatchDbTask'
+    )
+
+Add-Tweak -Id 'task-familysafety' -Cat $cPriv -Inv -Def 'On' -Name 'Scheduled task: Family Safety monitor' `
+    -Desc 'On: the Microsoft Family Safety task (parental controls and screen-time limits) is enabled. Off: the task is disabled. It only matters if this PC is used by a child account in a Microsoft family group. If this PC does not have the task the setting reads as not available.' `
+    -Parts @(
+        pTask '\Microsoft\Windows\Shell\FamilySafetyMonitor'
     )
 
 Add-Tweak -Id 'location' -Cat $cPriv -Inv -Def 'On' -Name 'Location services' `
@@ -5742,36 +5939,11 @@ Add-Tweak -Id 'find-my-device' -Cat $cPriv -Inv -Def 'Depends on the PC' -Name '
         pLock (pReg 'HKLM:\SOFTWARE\Policies\Microsoft\FindMyDevice' 'AllowFindMyDevice' 0)
     )
 
-Add-Tweak -Id 'device-metadata' -Cat $cPriv -Inv -Def 'On' -Name 'Device info and apps from the internet' `
-    -Desc 'On: when you plug in a device, Windows can download its details from Microsoft (name, picture and the maker''s device app). Off: "No" in System Properties > Hardware > Device Installation Settings, so Windows does not download them. Drivers are not affected; they still come from Windows Update or your own installer. A new device may show with a generic icon and name. Off also sets the "Prevent device metadata retrieval from the Internet" Group Policy (called "Prevent automatic download of applications associated with device metadata" since the Windows 11 25H2 templates; PreventDeviceMetadataFromNetwork = 1), so that choice is locked. Switching it back on sets it back to "Yes" and removes the policy.' `
-    -Parts @(
-        # "No" in System Properties > Hardware > Device Installation Settings ("Yes" writes 0)
-        pReg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Device Metadata' 'PreventDeviceMetadataFromNetwork' 1 0
-        # (build 126: was the "reg-devicemetadata" box, "Disable in registry")
-        pLock (pReg "$pol\Device Metadata" 'PreventDeviceMetadataFromNetwork' 1)
-    )
-
-Add-Tweak -Id 'tracking' -Cat $cPriv -Inv -Def 'On' -Preset -Name 'Language list sharing and app tracking' `
-    -Desc 'On: websites can read your language list, and Start tracks which apps you launch to rank them. Off: websites cannot read your language list and Start no longer tracks which apps you launch.' `
-    -Parts @(
-        pReg 'HKCU:\Control Panel\International\User Profile' 'HttpAcceptLanguageOptOut' 1
-        pReg $adv 'Start_TrackProgs' 0 1
-    )
-
 Add-Tweak -Id 'bgapps' -Cat $cPriv -Inv -Def 'On' -Preset -Risk 'note' -Name 'Store apps running in the background' -NotRec 'Reported to stop programs from showing up in Start search.' `
     -Desc 'On: Microsoft Store (UWP) apps can run and fetch data while you are not using them. Off: they stop running and fetching data in the background. Normal desktop programs such as Steam, Discord and browsers are not affected.' `
     -Parts @(
         pReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' 'GlobalUserDisabled' 1 0
         pReg "$pol\AppPrivacy" 'LetAppsRunInBackground' 2
-    )
-
-Add-Tweak -Id 'defender-samples' -Cat $cPriv -Inv -Def 'On' -Preset -Name 'Defender automatic sample submission' `
-    -Desc 'On: Windows Defender may upload suspicious files to Microsoft by itself (the Windows default). Off: "Automatic sample submission" is turned off, the same as the switch in Windows Security > Virus & threat protection settings, so Defender asks you before it sends a file. Defender keeps scanning as normal. The policy that earlier Headroom builds wrote for this is removed, so the switch in Windows Security is yours again. Undo turns the switch back on.' `
-    -Parts @(
-        # build 122: the policy value earlier builds wrote; Windows Security shows the switch as managed while it is there, so it is removed.
-        # It comes first: while the policy is there it, not the switch, decides, so the switch is only set once it is gone.
-        pRegOld 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Spynet' 'SubmitSamplesConsent' 2
-        pCustom 'DefenderSamples' 'Windows Security: automatic sample submission off (Set-MpPreference -SubmitSamplesConsent AlwaysPrompt)    (undo: SendSafeSamples, the Windows default)'
     )
 
 Add-Tweak -Id 'clipboard-history' -Cat $cPriv -Inv -Def 'Off' -Preset -Name 'Clipboard history (Win+V)' `
@@ -6102,7 +6274,7 @@ Add-Tweak -Id 'input-preload' -Cat $cGame -Inv -Def 'On' -Reboot -Name 'Touch ke
     )
 
 Add-Tweak -Id 'wu-drivers' -Cat $cGame -Inv -Def 'On' -Risk 'note' -Name 'Driver updates through Windows Update' -NotRec 'It also stops Windows Update drivers for new devices, and the part that blocks driver updates is a policy that Windows Home may ignore.' `
-    -Desc 'On: Windows Update can replace drivers you installed yourself. It also searches Windows Update for a driver when you plug in new hardware. Off: Windows Update leaves your drivers alone, so you update them manually (the GPU maker''s installer or your motherboard''s site). It also no longer searches for a driver when you plug in new hardware. Windows Settings has no switch for this, so it is set the way Windows keeps it: the Windows Update policy, the driver search policy, the driver search setting, Windows Update''s own settings key and the copy of the driver exclusion in its update policy state. Windows rewrites that last copy itself, so it is tried but never counted. "Device info and apps from the internet" is the Device Installation Settings switch.' `
+    -Desc 'On: Windows Update can replace drivers you installed yourself. It also searches Windows Update for a driver when you plug in new hardware. Off: Windows Update leaves your drivers alone, so you update them manually (the GPU maker''s installer or your motherboard''s site). It also no longer searches for a driver when you plug in new hardware. Windows Settings has no switch for this, so it is set the way Windows keeps it: the Windows Update policy, the driver search policy, the driver search setting, Windows Update''s own settings key and the copy of the driver exclusion in its update policy state. Windows rewrites that last copy itself, so it is tried but never counted. The Device Installation Settings switch (device info and apps from the internet) is part of "Remove Windows Telemetry".' `
     -Parts @(
         pReg "$pol\WindowsUpdate" 'ExcludeWUDriversInQualityUpdate' 1
         pReg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching' 'SearchOrderConfig' 0 1
@@ -6477,22 +6649,6 @@ Add-Tweak -Id 'svchost-merge' -Cat $cSvc -Inv -Def 'On' -Preset -Reboot -Risk 'n
 
 # Every setting that only changes services is on this page, so they are all in one place. The last eight are untested ideas from
 # other debloat scripts (-Untested): "Apply all" and "Turn all on" leave them out, and each one is its own card so it can be switched alone.
-Add-Tweak -Id 'telemetry-svc' -Cat $cSvc -Inv -Def 'On' -Preset -Name 'Telemetry services (DiagTrack and related)' `
-    -Desc 'On: the four telemetry and error-reporting services are enabled, with the start types Windows gives them. They are the Connected User Experiences and Telemetry service (DiagTrack), WAP push message routing, the diagnostics hub collector and the Windows Error Reporting service. Off: all four are stopped and disabled.' `
-    -Parts @(
-        pSvc 'DiagTrack' 'Disabled' 'Automatic'
-        pSvc 'dmwappushservice' 'Disabled' 'Manual'
-        pSvc 'diagnosticshub.standardcollector.service' 'Disabled' 'Manual'
-        pSvc 'WerSvc' 'Disabled' 'Manual'
-    )
-
-Add-Tweak -Id 'svc-telemetry2' -Cat $cSvc -Inv -Def 'On' -Preset -Name 'Compatibility and usage reporting services' `
-    -Desc 'On: the Inventory and Compatibility Appraisal service and Microsoft Usage and Quality Insights are enabled (they start when Windows asks for them). Off: both are disabled. They collect information about your apps and how Windows is used, for Microsoft. Windows and your games run the same without them.' `
-    -Parts @(
-        pSvc 'InventorySvc' 'Disabled' 'Manual'
-        pSvc 'wuqisvc' 'Disabled' 'Manual'
-    )
-
 Add-Tweak -Id 'syncsvc' -Cat $cSvc -Inv -Def 'On' -Risk 'note' -Name 'Contacts, mail and calendar sync services' `
     -Desc 'On: the per-user background services behind the Mail, Calendar and People apps and Phone Link are enabled. Off: they are disabled. Leave this on if you use those apps.' `
     -Parts @(
@@ -6651,7 +6807,7 @@ Add-Tweak -Id 'svc-appid' -Cat $cSvc -Untested -Inv -Def 'On' -Risk 'note' -Name
     )
 
 Add-Tweak -Id 'svc-agentactivation' -Cat $cSvc -Untested -Inv -Def 'On' -Name 'Agent Activation Runtime service' `
-    -Desc 'On: the Agent Activation Runtime (AarSvc) is enabled (Manual, as Windows has it): it lets voice assistants be started by voice or by a button. Off: it is set to Disabled. "Voice activation (wake word)" on the AI features page turns voice activation off the way Settings does. This is a per-user service: the change applies from the next sign-in.' `
+    -Desc 'On: the Agent Activation Runtime (AarSvc) is enabled (Manual, as Windows has it): it lets voice assistants be started by voice or by a button. Off: it is set to Disabled. "Remove Windows AI" on the AI features page turns voice activation off the way Settings does. This is a per-user service: the change applies from the next sign-in.' `
     -Parts @(
         pSvc 'AarSvc' 'Disabled' 'Manual'
     )
@@ -6732,13 +6888,6 @@ Add-Tweak -Id 'svc-rdp' -Cat $cSvc -Inv -Def 'On' -Name 'Remote Desktop services
         pSvc 'TermService' 'Disabled' 'Manual'
         pSvc 'UmRdpService' 'Disabled' 'Manual'
         pSvc 'SessionEnv' 'Disabled' 'Manual'
-    )
-
-Add-Tweak -Id 'defender-core' -Cat $cPriv -Inv -Def 'On' -Preset -Risk 'note' -Name 'Defender Core telemetry and experiments' `
-    -Desc 'On: the Defender Core Service sends telemetry and uses Microsoft''s experimentation service to deliver fixes. Off: both are turned off. Fixes still arrive through the normal Defender updates, and Windows Security keeps scanning as normal. Microsoft recommends leaving both on, because turning them off can slow how quickly it spots problems such as false alarms. If Tamper Protection is on, Windows may refuse these two values; the log then says so.' `
-    -Parts @(
-        pReg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Features' 'DisableCoreServiceECSIntegration' 1
-        pReg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Features' 'DisableCoreService1DSTelemetry' 1
     )
 
 # ------------------------------------------------------- Storage and clean-up ---
@@ -6968,13 +7117,6 @@ Add-Tweak -Id 'suggestions' -Cat $cLook -Inv -Def 'On' -Preset -Name 'Tips and s
         pLock (pEd 'Ent' (pReg "$pol\CloudContent" 'DisableSoftLanding' 1))
     )
 
-Add-Tweak -Id 'settings-promo' -Cat $cLook -Inv -Def 'On' -Preset -Name 'Copilot and account cards in Settings' `
-    -Desc 'On: the Microsoft account and Copilot subscription cards show on the Settings home page, and Windows pulls in cloud-optimized suggestions. Off: both are hidden. Both policies are only obeyed by Enterprise and Education, so on Home and Pro this setting is shown as not available.' `
-    -Parts @(
-        pEd 'Ent' (pReg "$pol\CloudContent" 'DisableConsumerAccountStateContent' 1)
-        pEd 'Ent' (pReg "$pol\CloudContent" 'DisableCloudOptimizedContent' 1)
-    )
-
 $wsch = "$pol\Windows Search"
 $ssm  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\SearchSettings'
 Add-Tweak -Id 'search-web' -Cat $cLook -Inv -Def 'On' -Preset -Name 'Search history, highlights, cloud search' `
@@ -7012,26 +7154,28 @@ Add-Tweak -Id 'window-shake' -Cat $cLook -Inv -Def 'Off' -Explorer -Name 'Title 
     )
 
 # ------------------------------------------------------------------ AI ---------
-Add-Tweak -Id 'copilot' -Cat $cAi -Inv -Def 'On' -Preset -Explorer -Name 'Copilot taskbar button' `
-    -Desc 'On: the Copilot button shows on the taskbar (on the Windows builds that have it). Off: it is hidden, the same as the Copilot switch in Settings > Personalization > Taskbar. Off also turns the old Windows Copilot side panel off by policy for the PC and for your account (Microsoft has marked that policy as deprecated) and sets the value Windows keeps for whether this account may use Copilot to 0; Settings has no switch for these. Switching it back on, and Reset all, remove the policies and put back the value this PC had. The newer Copilot is an app: "Copilot and Cortana apps" under Remove apps takes that out.' `
+# Build 128 (Tyler: "for all of our AI put it all into one card called Remove Windows AI and then make sure that it checks when it's removing
+# the features that they even exist on the device"): the Copilot, Recall and Click to Do, Notepad and Paint AI, generative AI and text and
+# image generation, voice activation, AI components page, experimental agentic features, Settings home cards, Edge AI and Chrome AI cards,
+# and the cards that removed the Copilot and Cortana apps, Edge Game Assist and the Windows AI core package, are this one card (their old
+# ids are in MergedInto). Its switch is the removal: On = applied (the AI features off), Off = how Windows ships it. The apps are pOneWay
+# parts: they are only removed after a Yes to removing them, and switching the card off puts everything else back and leaves them removed.
+# Each part is only changed where it is on this PC: the Edge, Chrome, Notepad and Paint values only while that app is there (pIf), the Recall
+# feature and the AI Components Host service only where Windows has them, the agentic switch only where its key exists, and an app that is
+# not installed is nothing to remove.
+$paintPol = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint'
+$chrome = 'HKLM:\SOFTWARE\Policies\Google\Chrome'
+Add-Tweak -Id 'remove-ai' -Cat $cAi -Def 'Off' -Preset -Reboot -Explorer -Risk 'note' -Name 'Remove Windows AI' `
+    -Desc 'Off (the Windows default): Copilot, Recall and the other AI features of Windows, Microsoft Edge and Google Chrome are left as Windows and the browsers have them. On: they are turned off in one go. Each part is only changed where it is on this PC: the Edge, Chrome, Notepad and Paint parts are left out when that app is not installed, the Recall feature and the AI Components Host service are skipped where Windows does not have them, the experimental agentic switch is only held off on the Windows builds that have it, and an app that is not installed is nothing to remove. What On changes: Copilot: the taskbar button is hidden (the Copilot switch in Settings > Personalization > Taskbar), the old Windows Copilot side panel is off by policy for the PC and for your account (Microsoft has marked that policy as deprecated), and the value Windows keeps for whether this account may use Copilot is set to 0. Recall, Click to Do and AI analysis of your data are off by policy (with TurnOffSavingSnapshots as well; Microsoft does not list it, so Windows may ignore it), and on Enterprise and Education the AI search in Settings too. On Copilot+ PCs the Recall optional feature is removed, and the Windows AI Components Host service (WSAIFabricSvc) is set to Manual, so it no longer starts with Windows but can still start when something needs it. It is not disabled: since the July 2026 updates, a disabled AI Components Host has been reported to leave the taskbar and tray icons missing. Notepad''s AI features (Rewrite, Summarize, Write) and Paint''s Image Creator, Cocreator, Generative Fill, Generative erase and Remove background are off by policy. Microsoft does not document the last two, so Paint may still show them, and a few Windows builds have refused to start Paint while Image Creator is blocked; if that happens, switch this off and restart. Apps can no longer use Windows'' generative AI or its text and image generation (both app permissions in Settings > Privacy and security are Deny for every account, and the generative AI Group Policy is Force Deny, so Settings shows that switch as managed by your organization); a value earlier builds wrote under a name Microsoft documents no policy for (LetAppsAccessSystemAIModels) is removed. Voice activation: no app can be started by a spoken wake word ("Hey Copilot", the old "Hey Cortana"), also not from the lock screen, with the two policies that keep it so. Voice typing and the microphone in games and chat programs are not meant to be affected, and the Agent Activation Runtime service keeps its own card on the Services page. The AI components page is hidden in Settings (only that page is added to the list of hidden pages; if Settings is limited to a "showonly" list of pages it is left alone), and experimental agentic features are held off (Enabled = 0 under HKLM\SYSTEM\CurrentControlSet\Services\IsoEnvBroker). On Enterprise and Education the Microsoft account and Copilot subscription cards on the Settings home page and cloud-optimized content are hidden too; Home and Pro ignore those two policies, so they are left out there. Microsoft Edge: the sidebar, Copilot''s access to page content, the Microsoft 365 Copilot icon, the shopping assistant, recommendations, Rewrite, AI history search, AI themes, the Bing chat and Copilot entries on the new tab page, browsing with Copilot, sharing history with Microsoft 365 Copilot Search, tab group name suggestions and the built-in AI interfaces for websites are off, and Edge stops downloading its local AI model and deletes it if it is there. Edge ignores several of these in a profile signed in with a personal Microsoft account; switch them off in Edge''s own settings there. Google Chrome: sixteen policies turn off Gemini in Chrome, AI Mode, "Help me write", Find and Fill with Gemini, AI themes, AI history search, tab compare, the AI helper in DevTools, third-party AI chat, voice typing and the local AI model, among others; Chrome only reads the ones for features it has. A value earlier builds wrote under a name Chrome does not know (FindAndFillWithGeminiSettings) is removed. Both browsers show "Managed by your organization" while a policy is set. Apps, asked about first: the Copilot app, Cortana, Microsoft Edge Game Assist (the Edge widget for Game Bar) and the Windows AI core package (MicrosoftWindows.Client.CoreAI, which Windows'' AI features such as Click to Do and Recall run on). Before any of them is removed you are asked; No changes only the settings, and the card then says which of them are still installed, so Apply all and the presets can ask again. Removed apps cannot be put back from here: Copilot and Cortana come back from the Microsoft Store, Game Assist from the Game Bar widget store (Edge can also install it again when it updates), and a Windows feature update can bring the AI core package back. Windows treats the AI core package as part of the system, so it is removed the way RemoveWindowsAI does it: it is marked as deprovisioned, Windows'' own "not removable" mark is taken off, its entry in the list of built-in apps (InboxApplications) is deleted, it is marked as end of life for SYSTEM and every account and removed for all users and from the apps new accounts get, and the end-of-life marks are taken out again, because left in place they can stop Windows Update from installing updates. Windows keeps a copy for its own system account (S-1-5-18); that copy is installed for no one who signs in, so it does not count. If it is in use, Windows finishes removing it at the next restart. Switching this off puts every setting back as Windows has it (the Settings switches on, the policies removed, the service back to Automatic and the Recall feature back if it was there); the removed apps stay removed. A restart makes sure Windows reads all of it, and File Explorer restarts for the taskbar button.' `
     -Parts @(
+        # --- Copilot (was "Copilot taskbar button", id copilot) ---
         pReg $adv 'ShowCopilotButton' 0 1
         # (build 126: was the "reg-copilot" box, "Disable in registry")
         pLock (pReg "$pol\WindowsCopilot" 'TurnOffWindowsCopilot' 1)
         pLock (pReg 'HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot' 1)
         # the value Windows keeps for whether this account may use Copilot (Windows sets it itself; undo: what the PC had)
         pLock (pRegPrev 'HKLM:\Software\Microsoft\Windows\Shell\Copilot\BingChat' 'IsUserEligible' 0)
-    )
-
-Add-Tweak -Id 'perm-ai' -Cat $cAi -Inv -Def 'On' -Name 'App access to text and image generation' `
-    -Desc 'On: apps can use the text and image generation built into Windows (the on-device AI models of Copilot+ PCs; "Text and image generation" under Settings > Privacy and security > App permissions). Off: it is denied to every app. On a PC that is not a Copilot+ PC nothing uses it. Undo sets them back to Allow, the Windows default.' `
-    -Parts @(
-        pReg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\systemAIModels' 'Value' 'Deny' 'Allow' 'String'
-    )
-
-Add-Tweak -Id 'recall' -Cat $cAi -Inv -Def 'On' -Preset -Reboot -Name 'Recall, Click to Do and Settings AI search' `
-    -Desc 'On: Recall snapshots, Click to Do, AI analysis of your data and the AI search in Settings are left to Windows. Off: all of them are turned off by policy. A second snapshot value, TurnOffSavingSnapshots, is set as well; Microsoft does not list it, so Windows may ignore it; it does no harm. On Copilot+ PCs the Recall optional feature is also removed, and the Windows AI Components Host service (WSAIFabricSvc) no longer starts with Windows: it is set to Manual, so Windows can still start it when something needs it. It is not disabled: since the July 2026 updates, a disabled AI Components Host has been reported to leave the taskbar and tray icons missing. A PC where something else disabled it reads as partly applied, and finishing it sets Manual. Switching this back on sets the service back to Automatic, how Windows 11 25H2 and later ship it. The Settings AI search policy is only obeyed by Enterprise and Education and is left out on Home and Pro; the others need a recent build of Windows 11 and do no harm on an older one.' `
-    -Parts @(
+        # --- Recall, Click to Do and Settings AI search (was id recall) ---
         pReg "$pol\WindowsAI" 'DisableAIDataAnalysis' 1
         pReg 'HKCU:\Software\Policies\Microsoft\Windows\WindowsAI' 'DisableAIDataAnalysis' 1
         pReg "$pol\WindowsAI" 'AllowRecallEnablement' 0
@@ -7039,121 +7183,87 @@ Add-Tweak -Id 'recall' -Cat $cAi -Inv -Def 'On' -Preset -Reboot -Name 'Recall, C
         pReg "$pol\WindowsAI" 'DisableClickToDo' 1
         pReg 'HKCU:\Software\Policies\Microsoft\Windows\WindowsAI' 'DisableClickToDo' 1
         pEd 'Ent' (pReg "$pol\WindowsAI" 'DisableSettingsAgent' 1)
+        # the Recall optional feature: only where Windows lists it (a PC without it reads "not on this PC" and is skipped)
         pFeat 'Recall'
         # build 124: Manual, not Disabled (a disabled AI Components Host has been reported to leave the taskbar and tray icons missing since the
-        # July 2026 updates); undo: Automatic, how 25H2 and later ship it (24H2 had Manual)
+        # July 2026 updates); undo: Automatic, how 25H2 and later ship it (24H2 had Manual). Skipped where the service is not there.
         pSvc 'WSAIFabricSvc' 'Manual' 'Automatic' -Exact
-    )
-
-$paintPol = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint'
-Add-Tweak -Id 'ai-apps' -Cat $cAi -Inv -Def 'On' -Preset -Risk 'note' -Name 'AI features in Notepad and Paint' `
-    -Desc 'On: Notepad''s AI features (Rewrite, Summarize, Write) and Paint''s Image Creator, Cocreator, Generative Fill, Generative erase and Remove background are available. Off: they are turned off by policy. Microsoft documents the policies for the first three but not for Generative erase and Remove background, so Paint may ignore those two and still show them. A few Windows builds have refused to start Paint while Image Creator is blocked; if that happens, switch this back on and restart.' `
-    -Parts @(
-        pReg 'HKLM:\SOFTWARE\Policies\WindowsNotepad' 'DisableAIFeatures' 1
-        pReg $paintPol 'DisableImageCreator' 1
-        pReg $paintPol 'DisableCocreator' 1
-        pReg $paintPol 'DisableGenerativeFill' 1
-        pReg $paintPol 'DisableGenerativeErase' 1
-        pReg $paintPol 'DisableRemoveBackground' 1
-    )
-
-Add-Tweak -Id 'ai-generative' -Cat $cAi -Inv -Def 'On' -Preset -Name 'App access to generative AI' `
-    -Desc 'On: apps can use Windows'' generative AI. Off: the "Generative AI" app permission in Settings > Privacy and security is set to Deny for every account on this PC. "Text and image generation" is its own setting ("App access to text and image generation"). Ordinary apps and games are not touched. Off also sets the "Let Windows apps make use of generative AI features of Windows" Group Policy to Force Deny (LetAppsAccessGenerativeAI = 2), so Settings shows the switch as managed by your organization. Switching it back on, and Reset all, remove it again. LetAppsAccessSystemAIModels, a value earlier builds wrote that Microsoft documents no policy for, is removed.' `
-    -Parts @(
-        # the "Generative AI" app permission in Settings > Privacy and security, for every account on this PC ("Text and image
-        # generation" is its own setting, "App access to text and image generation")
+        # --- AI features in Notepad and Paint (was id ai-apps), only while that app is on this PC ---
+        pIf 'Test-NotepadInstalled' 'Notepad' (pReg 'HKLM:\SOFTWARE\Policies\WindowsNotepad' 'DisableAIFeatures' 1)
+        pIf 'Test-PaintInstalled' 'Paint' (pReg $paintPol 'DisableImageCreator' 1)
+        pIf 'Test-PaintInstalled' 'Paint' (pReg $paintPol 'DisableCocreator' 1)
+        pIf 'Test-PaintInstalled' 'Paint' (pReg $paintPol 'DisableGenerativeFill' 1)
+        pIf 'Test-PaintInstalled' 'Paint' (pReg $paintPol 'DisableGenerativeErase' 1)
+        pIf 'Test-PaintInstalled' 'Paint' (pReg $paintPol 'DisableRemoveBackground' 1)
+        # --- app access to generative AI (was id ai-generative) and to text and image generation (was id perm-ai) ---
         pReg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\generativeAI' 'Value' 'Deny' 'Allow' 'String'
         # build 122: a value earlier builds wrote under a name Microsoft documents no policy for; it is removed
         pRegOld "$pol\AppPrivacy" 'LetAppsAccessSystemAIModels' 2
         # (build 126: was the "reg-genai" box, "Disable in registry")
         pLock (pReg "$pol\AppPrivacy" 'LetAppsAccessGenerativeAI' 2)
-    )
-
-Add-Tweak -Id 'ai-voice' -Cat $cAi -Inv -Def 'On' -Preset -Name 'Voice activation (wake word)' `
-    -Desc 'On: apps can be started by a spoken wake word ("Hey Copilot", the old "Hey Cortana"), also from the lock screen. Off: they cannot. Voice typing and the microphone in games or chat programs are not meant to be affected. The Agent Activation Runtime service is left alone: it only starts when something asks for it (it has a card of its own on the Services page). Off also sets the "Let Windows apps activate with voice" Group Policies to Force Deny (LetAppsActivateWithVoice and LetAppsActivateWithVoiceAboveLock = 2), so no app can be started by a wake word, also not from the lock screen, and Settings shows those switches as managed by your organization. Switching it back on, and Reset all, remove them again.' `
-    -Parts @(
+        pReg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\systemAIModels' 'Value' 'Deny' 'Allow' 'String'
+        # --- voice activation (wake word) (was id ai-voice) ---
         # "Let apps access voice activation services" in Settings > Privacy and security > Voice activation (it also turns off the
         # switch for when the device is locked)
         pReg 'HKCU:\Software\Microsoft\Speech_OneCore\Settings\VoiceActivation\UserPreferenceForAllApps' 'AgentActivationEnabled' 0 1
         # (build 126: was the "reg-voice" box, "Disable in registry")
         pLock (pReg "$pol\AppPrivacy" 'LetAppsActivateWithVoice' 2)
         pLock (pReg "$pol\AppPrivacy" 'LetAppsActivateWithVoiceAboveLock' 2)
-    )
-
-Add-Tweak -Id 'ai-core' -Cat $cAi -Inv -Def 'On' -OneWay -Risk 'note' -Name 'Windows AI core package' `
-    -Desc 'On: MicrosoftWindows.Client.CoreAI is installed; it is the Windows package that Windows'' AI features run on (Click to Do and Recall, for example). Off: the package is removed. Windows treats it as part of the system, so this app first marks it as deprovisioned (so Windows does not install it again for new accounts or with an update), takes off Windows'' own "not removable" mark where Windows has that command, and marks it as end of life for SYSTEM and every account, which is the way Windows allows such a package to be removed. Then it is removed for all users (or account by account when Windows refuses that), and from the list of apps new accounts get, and the end-of-life marks are taken out again, because left in place they can stop Windows Update from installing updates. Windows keeps a copy for its own system account (S-1-5-18) and puts that copy back when it is removed; that copy is installed for no one who signs in, so it does not count. If Windows still keeps it for an account that signs in, the setting says Failed with what Windows said. If it is in use, Windows finishes removing it at the next restart. On a PC that does not have it, the setting reads as off and nothing happens. It cannot be put back from here, and a Windows feature update can bring it back. The other settings on this page are policies and keep working whether or not the package is there.' `
-    -Parts @(
-        pCustom 'AiCore' 'marks MicrosoftWindows.Client.CoreAI deprovisioned (HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore\Deprovisioned), turns its "not removable" policy off (Set-NonRemovableAppsPolicy), marks it end of life for SYSTEM and every account (AppxAllUserStore\EndOfLife), removes it for all users and from the apps new accounts get, then takes the end-of-life marks out again    (cannot be undone from here)'
-    )
-
-Add-Tweak -Id 'ai-page' -Cat $cAi -Inv -Def 'On' -Preset -Name 'AI components page in Settings' `
-    -Desc 'On: the "AI components" page shows in Settings (System > AI components, on the Windows versions that have it). Off: it is hidden by adding it to the list of Settings pages that policy hides. Pages that are already in that list stay in it. The AI features themselves are not changed, the page only stops being shown. Switching it back on takes just that page off the list again. If Settings on this PC is limited to a "showonly" list of pages, this setting reads as not available.' `
-    -Parts @(
+        # --- the AI components page in Settings (was id ai-page) ---
         pCustom 'SettingsHide' 'adds aicomponents to the hide: list in HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer\SettingsPageVisibility and leaves every other page in that list as it is    (undo: takes only aicomponents out again)' 'aicomponents'
-    )
-
-Add-Tweak -Id 'ai-agentic' -Cat $cAi -Def 'Off' -Reboot -Name 'Keep experimental agentic features off' `
-    -Desc 'On: the "Experimental agentic features" switch (Settings > System > AI components > Agent tools, on the Windows builds that have it) is held off, so AI agents cannot be given their own workspace and account on this PC. Off: Windows decides, and the switch in Settings stays yours; it is off by default. This uses the value Enabled (0 = off) under HKLM\SYSTEM\CurrentControlSet\Services\IsoEnvBroker. Only a Windows build that has the feature has that key, so on any other PC the setting reads as not available and nothing is written. Switching this off again removes the value, which is how Windows ships it (the feature off); the switch in Settings is then yours again. A restart makes sure Windows reads the change.' `
-    -Parts @(
+        # --- experimental agentic features held off (was id ai-agentic), only where the IsoEnvBroker key exists ---
         pRegDyn -Info 'HKLM\SYSTEM\CurrentControlSet\Services\IsoEnvBroker: Enabled = 0, only when that key exists on this PC    (undo: the value is removed, so the switch in Settings is yours again)' -Gen {
             if (Reg-KeyExists 'HKLM:\SYSTEM\CurrentControlSet\Services\IsoEnvBroker') { pReg 'HKLM:\SYSTEM\CurrentControlSet\Services\IsoEnvBroker' 'Enabled' 0 }
         }
-    )
-
-$chrome = 'HKLM:\SOFTWARE\Policies\Google\Chrome'
-Add-Tweak -Id 'chrome-ai' -Cat $cAi -Inv -Def 'On' -Name 'Chrome: Gemini and other AI features' `
-    -Desc 'On: Chrome''s AI features are left to Chrome. Off: sixteen Chrome policies turn them off. Among them are Gemini in Chrome, AI Mode, "Help me write", AI themes, AI history search, tab compare, the AI helper in DevTools, third-party AI chat, voice typing and the local AI model (Chrome then stops downloading it). Chrome shows "Managed by your organization" while any policy is set. Chrome only reads the policies for features it has, so an older Chrome ignores some of them. Switching it back on removes the policies. A value earlier Headroom builds wrote under a name Chrome does not know (FindAndFillWithGeminiSettings) is removed too; "Find and Fill with Gemini" is now turned off with the policy Chrome really reads.' `
-    -Parts @(
-        pReg $chrome 'AIModeSettings' 1
+        # --- Copilot and account cards on the Settings home page (was id settings-promo); only Enterprise and Education obey them ---
+        pEd 'Ent' (pReg "$pol\CloudContent" 'DisableConsumerAccountStateContent' 1)
+        pEd 'Ent' (pReg "$pol\CloudContent" 'DisableCloudOptimizedContent' 1)
+        # --- Microsoft Edge (were ids edge-ai and edge-ai-more), only while Edge is on this PC ---
+        pIf 'Test-EdgeInstalled' 'Microsoft Edge' (pReg $edge 'HubsSidebarEnabled' 0)
+        pIf 'Test-EdgeInstalled' 'Microsoft Edge' (pReg $edge 'CopilotPageContext' 0)
+        pIf 'Test-EdgeInstalled' 'Microsoft Edge' (pReg $edge 'Microsoft365CopilotChatIconEnabled' 0)
+        pIf 'Test-EdgeInstalled' 'Microsoft Edge' (pReg $edge 'ShowRecommendationsEnabled' 0)
+        pIf 'Test-EdgeInstalled' 'Microsoft Edge' (pReg $edge 'EdgeShoppingAssistantEnabled' 0)
+        pIf 'Test-EdgeInstalled' 'Microsoft Edge' (pReg $edge 'ComposeInlineEnabled' 0)
+        pIf 'Test-EdgeInstalled' 'Microsoft Edge' (pReg $edge 'EdgeHistoryAISearchEnabled' 0)
+        pIf 'Test-EdgeInstalled' 'Microsoft Edge' (pReg $edge 'AIGenThemesEnabled' 0)
+        pIf 'Test-EdgeInstalled' 'Microsoft Edge' (pReg $edge 'NewTabPageBingChatEnabled' 0)
+        pIf 'Test-EdgeInstalled' 'Microsoft Edge' (pReg $edge 'CopilotNewTabPageEnabled' 0)
+        pIf 'Test-EdgeInstalled' 'Microsoft Edge' (pReg $edge 'AllowBrowsingWithCopilot' 0)
+        pIf 'Test-EdgeInstalled' 'Microsoft Edge' (pReg $edge 'EdgeEntraCopilotPageContext' 0)
+        pIf 'Test-EdgeInstalled' 'Microsoft Edge' (pReg $edge 'CopilotCDPPageContext' 0)
+        pIf 'Test-EdgeInstalled' 'Microsoft Edge' (pReg $edge 'TabServicesEnabled' 0)
+        pIf 'Test-EdgeInstalled' 'Microsoft Edge' (pReg $edge 'ShareBrowsingHistoryWithCopilotSearchAllowed' 0)
+        pIf 'Test-EdgeInstalled' 'Microsoft Edge' (pReg $edge 'BuiltInAIAPIsEnabled' 0)
+        pIf 'Test-EdgeInstalled' 'Microsoft Edge' (pReg $edge 'GenAILocalFoundationalModelSettings' 1)
+        # --- Google Chrome (was id chrome-ai), only while Chrome is on this PC ---
+        pIf 'Test-ChromeInstalled' 'Google Chrome' (pReg $chrome 'AIModeSettings' 1)
         # "Find and Fill with Gemini" (enhanced autofill from Gemini, Chrome 156 and newer); 0/1/2, where 1 still allows it
-        pReg $chrome 'AutofillGenAiSettings' 2
-        pReg $chrome 'AutofillPredictionSettings' 2
-        pReg $chrome 'ChromeSuggestionsSettings' 1
-        pReg $chrome 'CreateThemesSettings' 2
-        pReg $chrome 'DevToolsGenAiSettings' 2
-        pReg $chrome 'GeminiSettings' 1
-        pReg $chrome 'GeminiSparkSettings' 1
-        pReg $chrome 'GenAILocalFoundationalModelSettings' 1
-        pReg $chrome 'HelpMeWriteSettings' 2
-        pReg $chrome 'HistorySearchSettings' 2
-        pReg $chrome 'SearchContentSharingSettings' 1
-        pReg $chrome 'SmartTabSharingSettings' 1
-        pReg $chrome 'TabCompareSettings' 2
-        pReg $chrome 'ThirdPartyAiChatSettings' 1
-        pReg $chrome 'VoiceTypingSettings' 2
+        pIf 'Test-ChromeInstalled' 'Google Chrome' (pReg $chrome 'AutofillGenAiSettings' 2)
+        pIf 'Test-ChromeInstalled' 'Google Chrome' (pReg $chrome 'AutofillPredictionSettings' 2)
+        pIf 'Test-ChromeInstalled' 'Google Chrome' (pReg $chrome 'ChromeSuggestionsSettings' 1)
+        pIf 'Test-ChromeInstalled' 'Google Chrome' (pReg $chrome 'CreateThemesSettings' 2)
+        pIf 'Test-ChromeInstalled' 'Google Chrome' (pReg $chrome 'DevToolsGenAiSettings' 2)
+        pIf 'Test-ChromeInstalled' 'Google Chrome' (pReg $chrome 'GeminiSettings' 1)
+        pIf 'Test-ChromeInstalled' 'Google Chrome' (pReg $chrome 'GeminiSparkSettings' 1)
+        pIf 'Test-ChromeInstalled' 'Google Chrome' (pReg $chrome 'GenAILocalFoundationalModelSettings' 1)
+        pIf 'Test-ChromeInstalled' 'Google Chrome' (pReg $chrome 'HelpMeWriteSettings' 2)
+        pIf 'Test-ChromeInstalled' 'Google Chrome' (pReg $chrome 'HistorySearchSettings' 2)
+        pIf 'Test-ChromeInstalled' 'Google Chrome' (pReg $chrome 'SearchContentSharingSettings' 1)
+        pIf 'Test-ChromeInstalled' 'Google Chrome' (pReg $chrome 'SmartTabSharingSettings' 1)
+        pIf 'Test-ChromeInstalled' 'Google Chrome' (pReg $chrome 'TabCompareSettings' 2)
+        pIf 'Test-ChromeInstalled' 'Google Chrome' (pReg $chrome 'ThirdPartyAiChatSettings' 1)
+        pIf 'Test-ChromeInstalled' 'Google Chrome' (pReg $chrome 'VoiceTypingSettings' 2)
         # build 123: FindAndFillWithGeminiSettings, which earlier builds wrote (since build 77), is not a Chrome policy (Chrome ignored it and listed it
-        # as unknown); AutofillGenAiSettings above is the real one. The old value is removed.
+        # as unknown); AutofillGenAiSettings above is the real one. The old value is removed (whether or not Chrome is still there).
         pRegOld $chrome 'FindAndFillWithGeminiSettings' 2
+        # --- the apps (were ids apps-ai, apps-gameassist and ai-core): removed only after a Yes, never put back (pOneWay); last on purpose ---
+        pOneWay 'Copilot and Cortana apps' (pAppx 'Microsoft.Copilot', 'Microsoft.Windows.Ai.Copilot.Provider', 'Microsoft.549981C3F5F10')
+        pOneWay 'Microsoft Edge Game Assist' (pAppx 'Microsoft.Edge.GameAssist')
+        pOneWay 'Windows AI core package' (pCustom 'AiCore' 'marks MicrosoftWindows.Client.CoreAI deprovisioned (HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore\Deprovisioned), turns its "not removable" policy off (Set-NonRemovableAppsPolicy), deletes its built-in app entry (AppxAllUserStore\InboxApplications\<package>), marks it end of life for SYSTEM and every account (AppxAllUserStore\EndOfLife), removes it for all users and from the apps new accounts get, then takes the end-of-life marks out again')
     )
 
 # ----------------------------------------------------------------- Edge --------
-Add-Tweak -Id 'edge-ai' -Cat $cEdge -Inv -Def 'On' -Preset -Name 'Edge: Copilot sidebar and recommendations' `
-    -Desc 'On: Edge''s sidebar, Copilot page context, Microsoft 365 Copilot icon, shopping assistant and recommendations are available. Off: all of them are turned off by policy.' `
-    -Parts @(
-        pReg $edge 'HubsSidebarEnabled' 0
-        pReg $edge 'CopilotPageContext' 0
-        pReg $edge 'Microsoft365CopilotChatIconEnabled' 0
-        pReg $edge 'ShowRecommendationsEnabled' 0
-        pReg $edge 'EdgeShoppingAssistantEnabled' 0
-    )
-
-Add-Tweak -Id 'edge-ai-more' -Cat $cEdge -Inv -Def 'On' -Preset -Name 'Edge: AI writing help and local AI model' `
-    -Desc 'On: Edge''s extra AI features are available. These are Rewrite, AI-enhanced history search, AI-generated themes, the Bing chat entries and the Copilot page on the new tab page, browsing with Copilot, sharing history with Microsoft 365 Copilot Search, Copilot access to page content for work accounts, tab group name suggestions (they need Edge to send your tab data to an online service) and the built-in AI interfaces for websites. Off: all of those AI features are turned off. Edge also stops downloading its local AI model, and deletes it if it is already there (this frees disk space). Edge ignores several of these policies in a profile that is signed in with a personal Microsoft account; there, switch the same features off in Edge''s own settings.' `
-    -Parts @(
-        pReg $edge 'ComposeInlineEnabled' 0
-        pReg $edge 'EdgeHistoryAISearchEnabled' 0
-        pReg $edge 'AIGenThemesEnabled' 0
-        pReg $edge 'NewTabPageBingChatEnabled' 0
-        pReg $edge 'CopilotNewTabPageEnabled' 0
-        pReg $edge 'AllowBrowsingWithCopilot' 0
-        pReg $edge 'EdgeEntraCopilotPageContext' 0
-        pReg $edge 'CopilotCDPPageContext' 0
-        pReg $edge 'TabServicesEnabled' 0
-        pReg $edge 'ShareBrowsingHistoryWithCopilotSearchAllowed' 0
-        pReg $edge 'BuiltInAIAPIsEnabled' 0
-        pReg $edge 'GenAILocalFoundationalModelSettings' 1
-    )
-
 Add-Tweak -Id 'edge-bg' -Cat $cEdge -Inv -Def 'On' -Preset -Name 'Edge: startup boost and background running' `
     -Desc 'On: Edge pre-loads at sign-in and keeps running after you close it. Off: it does neither.' `
     -Parts @(
@@ -7205,12 +7315,6 @@ Add-Tweak -Id 'edge-tasks' -Cat $cEdge -Inv -Def 'On' -Preset -Risk 'note' -Name
     )
 
 # ----------------------------------------------------------------- Apps --------
-Add-Tweak -Id 'apps-ai' -Cat $cApps -Inv -Def 'On' -OneWay -Name 'Copilot and Cortana apps' `
-    -Desc 'On: the Copilot app and the Cortana app are installed. Off: both are removed for all users. They cannot be switched back on from here; install them again from the Microsoft Store.' `
-    -Parts @(
-        pAppx 'Microsoft.Copilot', 'Microsoft.Windows.Ai.Copilot.Provider', 'Microsoft.549981C3F5F10'
-    )
-
 Add-Tweak -Id 'apps-news' -Cat $cApps -Inv -Def 'On' -OneWay -Name 'News, Weather, Maps and Bing Search apps' `
     -Desc 'On: the Bing News, Weather, Search and Windows Maps apps are installed. Off: they are removed. They cannot be switched back on from here; install them again from the Microsoft Store.' `
     -Parts @(
@@ -7273,12 +7377,6 @@ Add-Tweak -Id 'apps-gamebar' -Cat $cApps -Inv -Def 'On' -OneWay -Risk 'note' -Na
     -Desc 'On: the Xbox Game Bar overlay (Win+G, the screenshot and recording widgets) and its speech-to-text overlay are installed. Off: they are removed. The Xbox app and Game Pass are not touched; "Xbox app and Xbox sign-in" takes those out. Removing Game Bar can make an "ms-gamingoverlay" pop-up appear in some games or on controller buttons; switching off "Xbox Game Bar and background recording" under Gaming and performance is the usual fix. It cannot be switched back on from here; get it back with winget install 9pfhdd62mxs1.' `
     -Parts @(
         pAppx 'Microsoft.XboxGamingOverlay', 'Microsoft.XboxGameOverlay', 'Microsoft.XboxSpeechToTextOverlay'
-    )
-
-Add-Tweak -Id 'apps-gameassist' -Cat $cApps -Inv -Def 'On' -OneWay -Name 'Microsoft Edge Game Assist' `
-    -Desc 'On: Microsoft Edge Game Assist is installed. It is the Edge browser widget for Game Bar (EdgeGameAssist.exe) and shows in Settings > Apps as "Microsoft Edge Game Assist". Off: it is removed for every user account. Edge itself and Game Bar are not touched. Edge can install it again when it updates; the next check of the PC then offers to remove it again. It cannot be switched back on from here; get it back from the Game Bar widget store.' `
-    -Parts @(
-        pAppx 'Microsoft.Edge.GameAssist'
     )
 
 Add-Tweak -Id 'apps-xbox' -Cat $cApps -Inv -Def 'On' -OneWay -Risk 'note' -Name 'Xbox app and Xbox sign-in' `
@@ -8951,7 +9049,7 @@ function New-Rows {
     $script:Cats = @()
     foreach ($t in $script:Catalog) {
         $script:Rows[$t.Id] = @{ T = $t; State = 'Checking'; Detail = 'Checking...'; Want = $false; Force = ''; Choice = ''; Pick = ''
-                                 Note = ''; NoteDetail = ''; Item = $null; Visible = $true; Read = ''; Mine = ''; Diff = ''; AtDef = $false }
+                                 Note = ''; NoteDetail = ''; Item = $null; Visible = $true; Read = ''; Mine = ''; Diff = ''; AtDef = $false; Left = ''; RemoveAns = '' }
         if ($script:Cats -notcontains $t.Cat) { $script:Cats += $t.Cat }
     }
     Add-KeptPages
@@ -8985,7 +9083,7 @@ function Sync-StartupRows {
             # ToDefault: the row was lined up by Reset all (or Use default), which puts the Windows default back; a row switched on its own
             # card writes what Windows Settings writes (pBack, build 123)
             $fresh[$t.Id] = @{ T = $t; State = 'Checking'; Detail = 'Checking...'; Want = $false; Force = ''; Choice = ''; Pick = ''
-                               Note = ''; NoteDetail = ''; Item = $null; Visible = $true; Read = ''; Mine = ''; Diff = ''; ToDefault = $false; AtDef = $false }
+                               Note = ''; NoteDetail = ''; Item = $null; Visible = $true; Read = ''; Mine = ''; Diff = ''; ToDefault = $false; AtDef = $false; Left = ''; RemoveAns = '' }
         }
         if ($script:Cats -notcontains $t.Cat) { $script:Cats += $t.Cat }
     }
@@ -9061,6 +9159,7 @@ function Try-SetWant {
     $row.Want = $want
     $row.Force = ''
     $row.ToDefault = $false
+    $row.RemoveAns = ''
     $row.Note = ''
     $row.NoteDetail = ''
     return ''
@@ -9086,6 +9185,19 @@ function Try-SetPick {
     return ''
 }
 
+# (build 128) a card whose parts remove apps (pOneWay) that has some of them still on this PC (its last check), where removing them is not
+# already answered No for the next run. $key = the preset this is for: for the Question Preset only when "uninstall" was answered Yes.
+function Test-RemoveLeft {
+    param($row, [string]$key = '')
+    if (-not $row -or -not $row.T.Removes -or -not [string]$row.Left) { return $false }
+    if ([string]$row.RemoveAns -ceq 'No') { return $false }
+    if ($key -eq 'guided' -and [string]$script:GuidedAnswers['uninstall'] -cne 'Yes') { return $false }
+    return $true
+}
+# Test-Unwritten for a row: also true while the apps its card can remove are still there (Test-RemoveLeft), so Apply all, Tweak all and the
+# presets line an applied card up again to offer that (the question comes before anything is changed)
+function Test-RowUnwritten { param($row, [string]$key = '') return ((Test-Unwritten $row.T) -or (Test-RemoveLeft $row $key)) }
+
 # Build 125: a switch Windows ships off that reads off only because it has no value yet (Test-Unwritten) is lined up to be applied all the
 # same, so the value Settings writes when it is switched off is written. Used by Apply all, Tweak all and the presets, never by Reset all
 # (the Windows default is no value). Returns '' when it was lined up, else why not.
@@ -9096,7 +9208,7 @@ function Try-WriteUnwritten {
     if ([string]$row.State -ne 'On' -or (Get-Action $row)) { return 'Nothing to write.' }
     $why = Test-CanChange $row
     if ($why) { return $why }
-    if (-not (Test-Unwritten $row.T)) { return 'Nothing to write.' }
+    if (-not (Test-RowUnwritten $row)) { return 'Nothing to write.' }
     $row.Want = $true
     $row.Force = 'Apply'
     $row.ToDefault = $false
@@ -9197,14 +9309,14 @@ $script:AdvancedExtra = @(
     'svc-search', 'svc-smartcard', 'printing', 'xbox-svc',
     # File Explorer opens to This PC
     'launchto',
-    # AI features (all)
-    'ai-core',
+    # (build 128: the AI features, the Windows AI core package and the Copilot and Cortana apps are one card, "Remove Windows AI", which is
+    # in Recommended; it asks before it removes the apps)
     # Remove apps (all but Snipping Tool, Xbox app and sign-in, and the Microsoft Store)
-    'apps-ai', 'apps-news', 'apps-mail', 'apps-phone', 'apps-media', 'apps-notes', 'apps-extras', 'apps-widgets', 'apps-promo',
+    'apps-news', 'apps-mail', 'apps-phone', 'apps-media', 'apps-notes', 'apps-extras', 'apps-widgets', 'apps-promo',
     'apps-dolby', 'apps-gamebar', 'apps-clock', 'apps-startexp', 'apps-camera', 'apps-paint', 'apps-recorder',
-    # more services and the four scheduled tasks
+    # more services and three scheduled tasks (build 128: Software Quality Metrics is part of "Remove Windows Telemetry", in Recommended)
     'svc-smsrouter', 'svc-scpolicy', 'svc-biometric', 'svc-sensormon', 'svc-sensordata',
-    'task-sqm', 'task-maps', 'task-familysafety', 'task-powerdiag'
+    'task-maps', 'task-familysafety', 'task-powerdiag'
 )
 # the warning for Advanced Debloat: shown in its part of the window, and (with Yes / No) before it does anything
 $script:AdvancedWarningText = 'Advanced Debloat is only recommended for PCs that are used mainly for gaming.' + "`r`n" + "`r`n" +
@@ -9244,8 +9356,12 @@ function Select-PresetKey {
             if ((Try-SetPick $id $pick) -eq '' -and (Get-Action $row) -eq 'Apply') { $n++ }
             continue
         }
-        if ($row.State -eq 'On') { if ((Try-WriteUnwritten $id) -eq '') { $n++ }; continue }
+        # (build 128) the Question Preset answers the question about removing apps itself: "uninstall" Yes removes them, anything else keeps them
+        $rm = ''
+        if ($key -eq 'guided' -and $row.T.Removes) { $rm = 'No'; if ([string]$script:GuidedAnswers['uninstall'] -ceq 'Yes') { $rm = 'Yes' } }
+        if ($row.State -eq 'On') { $row.RemoveAns = $rm; if ((Try-WriteUnwritten $id) -eq '') { $n++ }; continue }
         if ((Try-SetWant $id $true) -eq '') { $n++ }
+        $row.RemoveAns = $rm
     }
     if ($key -eq 'guided') {
         # the questions answered Use default: their settings that are not at the Windows default are put back (see Get-GuidedResetAction)
@@ -9494,6 +9610,7 @@ function Reset-Ticks {
         $row.Want = ($row.State -eq 'On')
         $row.Pick = Get-RealPick $row
         $row.Force = ''
+        $row.RemoveAns = ''
         $row.Note = ''
         $row.NoteDetail = ''
     }
@@ -9510,7 +9627,7 @@ function Get-RealPick {
 
 # The state of a row was (re)checked. During the first check the tick follows the real state.
 function Set-RowState {
-    param([string]$id, [string]$state, [string]$detail, [bool]$followReality, [string]$choice = '', [string]$read = '', [string]$mine = '', [string]$diff = '', [string]$vals = '', [bool]$atDef = $false)
+    param([string]$id, [string]$state, [string]$detail, [bool]$followReality, [string]$choice = '', [string]$read = '', [string]$mine = '', [string]$diff = '', [string]$vals = '', [bool]$atDef = $false, [string]$left = '')
     $row = $script:Rows[$id]
     if (-not $row) { return }
     $row.State = $state
@@ -9521,13 +9638,16 @@ function Set-RowState {
     $row.Diff = $diff          # the values that are not the way the setting sets them (see Get-DiffItems), '' when it is applied
     $row.Vals = $vals          # every value: kind, where, now, what the setting sets, state (build 126: the "</>" button; see Get-ValueItems)
     $row.AtDef = $atDef        # (build 127) applied only because nothing is set and Windows already has it so: the Windows default here
+    $row.Left = $left          # (build 128) the apps this card can remove that are still on this PC ('; '-joined), '' for none (see pOneWay)
+    $row.RemoveAns = ''           # (build 128) the answer to removing them for the next run: '' = ask, 'Yes', 'No'
     $row.Force = ''
     if ($followReality -or $state -eq 'NA') { $row.Want = ($state -eq 'On'); $row.Pick = Get-RealPick $row; $row.ToDefault = $false }
     # (build 127) a Reset to the Windows default that ended where Windows already has it leaves the switch where it now stands
     if ($atDef -and $state -eq 'On' -and [bool]$row.ToDefault) { $row.Want = $true; $row.ToDefault = $false }
 }
 
-# The changes the user has queued, in catalog order:  @{ Id; Action = 'Apply'|'Undo' }  (+ Choice = the option to set, for a setting with options)
+# The changes the user has queued, in catalog order:  @{ Id; Action = 'Apply'|'Undo' }  (+ Choice = the option to set, for a setting with options;
+# + RemoveApps = removing the apps of a card with pOneWay parts was answered Yes, build 128)
 function Get-Pending {
     $out = @()
     foreach ($id in @($script:Rows.Keys)) {
@@ -9536,7 +9656,7 @@ function Get-Pending {
         if (-not $a) { continue }
         if ($row.T.Choices -and $a -eq 'Apply') { $out += ,@{ Id = $id; Action = $a; Choice = [string]$row.Pick } }
         elseif ($a -eq 'Undo') { $out += ,@{ Id = $id; Action = $a; Default = [bool]$row.ToDefault } }
-        else { $out += ,@{ Id = $id; Action = $a } }
+        else { $out += ,@{ Id = $id; Action = $a; RemoveApps = ([string]$row.RemoveAns -ceq 'Yes') } }          # (build 128: RemoveApps, see pOneWay)
     }
     return $out
 }
@@ -9621,6 +9741,7 @@ function Get-NextText {
 function Get-HeadsUp {
     param($t)
     if ($t.OneWay) { return 'One-way' }
+    if ($t.Removes) { return 'Can remove apps' }          # (build 128: pOneWay parts; it asks first)
     if ($t.Risk -eq 'security') { return 'Lowers security' }
     if ($t.Risk -eq 'note') { return 'Has side effects' }
     return ''
@@ -9747,7 +9868,7 @@ function Get-NavTitle {
 function Get-RiskLevel {
     param($t)
     if ([string]$t.Risk -eq 'security') { return 'Risky' }
-    if ([string]$t.Risk -eq 'note' -or [bool]$t.OneWay) { return 'Medium risk' }
+    if ([string]$t.Risk -eq 'note' -or [bool]$t.OneWay -or [bool]$t.Removes) { return 'Medium risk' }
     return 'Low risk'
 }
 
@@ -9779,6 +9900,7 @@ function Get-CardTags {
     if ([string]$t.Def) { $tags = @(('Windows default: ' + [string]$t.Def)) + $tags }
     if ($t.Reboot) { $tags += 'Needs restart' }
     if ($t.OneWay) { $tags += 'One-way' }
+    if ($t.Removes) { $tags += 'Asks before removing apps' }
     if ($t.Once) { $tags += 'Runs once' }
     if ($t.Ask) { $tags += 'Asks first' }
     if ($t.Untested) { $tags += 'Untested' }
@@ -9889,7 +10011,13 @@ function Get-DetailParts {
         $back = (@(@($t.Parts) | Where-Object { $_.HasBack }).Count -gt 0)
         if ($a -eq 'Undo' -and $back -and -not $row.ToDefault) { $tail = ' (the same as switching it in Windows Settings)' }
         elseif ($a -eq 'Undo' -and -not $explicit) { $tail = ' (the Windows default is put back)' }
-        elseif ($a -eq 'Apply' -and [string]$row.Force -eq 'Apply' -and [string]$row.State -eq 'On') { $tail = ' (it is off, but not every value that goes with it is written yet: they are written now)' }
+        elseif ($a -eq 'Apply' -and [string]$row.Force -eq 'Apply' -and [string]$row.State -eq 'On') {
+            # (build 128) the words follow the switch (a "Remove ..." card is on when applied), and a card lined up only for the apps it can
+            # still remove says that instead
+            $pos = 'off'; if (Get-SwitchOn $t $true) { $pos = 'on' }
+            if (Test-Unwritten $t) { $tail = (' (it is {0}, but not every value that goes with it is written yet: they are written now)' -f $pos) }
+            elseif (Test-RemoveLeft $row) { $tail = (' (it is {0}; still on this PC: {1}. You are asked before they are removed)' -f $pos, [string]$row.Left) }
+        }
         [void]$p.Add(@{ S = 'wait'; C = ''; T = ('Waiting: will be turned ' + $dir + $tail + ' when you press the button' + $nl) })
     }
     # the status lines stay at the top (where the setting is now, the switch and the Windows default, what is waiting), and the
@@ -9901,6 +10029,14 @@ function Get-DetailParts {
     if ($t.Risk -eq 'security') { [void]$p.Add(@{ S = 'warn'; C = ''; T = 'Heads-up: this lowers a security protection. Read the description above before you change it.' + $nl }) }
     if ($t.Risk -eq 'note')     { [void]$p.Add(@{ S = 'warn'; C = ''; T = 'Heads-up: this has side effects. Read the description above before you change it.' + $nl }) }
     if ($t.OneWay) { [void]$p.Add(@{ S = 'warn'; C = ''; T = 'One-way: once it is switched off it cannot be switched back on from this window.' + $nl }) }
+    if ($t.Removes) {
+        # (build 128) a card with parts that remove apps (pOneWay): what it can remove, what is still here, and that it asks first
+        $wl = (@(@($t.Parts) | Where-Object { $_.OneWay } | ForEach-Object { [string]$_.Label }) -join '; ')
+        $wt = ('Removes apps only after you say Yes: {0}. Removed apps cannot be put back from this window; switching the card back puts every setting back and leaves them removed.' -f $wl)
+        if ([string]$row.Left) { $wt += (' Still on this PC: {0}.' -f [string]$row.Left) }
+        elseif ([string]$row.State -ne 'Checking' -and [string]$row.State -ne 'Unknown') { $wt += ' None of them is on this PC now.' }
+        [void]$p.Add(@{ S = 'warn'; C = ''; T = $wt + $nl })
+    }
     if ($t.Unproven) { [void]$p.Add(@{ S = 'note'; C = ''; T = 'May have no effect: read the description above for why.' + $nl }) }
     if ($t.Reboot) { [void]$p.Add(@{ S = 'note'; C = ''; T = 'Needs a restart of the PC to take full effect.' + $nl }) }
     if ($t.Plan) {
@@ -10007,6 +10143,11 @@ function Get-ConfirmText {
     $runOther = @($Plan | Where-Object { $_.Action -eq 'Apply' -and $script:ById[$_.Id].Once -and -not $script:ById[$_.Id].Cleanup } | ForEach-Object { $script:ById[$_.Id].Name })
     $off = @($Plan | Where-Object { -not $script:ById[$_.Id].Once -and -not $script:ById[$_.Id].Plan -and -not (& $goesOn $_) } | ForEach-Object { $script:ById[$_.Id].Name })
     $one = @($Plan | Where-Object { $_.Action -eq 'Apply' -and $script:ById[$_.Id].OneWay } | ForEach-Object { $script:ById[$_.Id].Name })
+    # (build 128) the apps a card removes after a Yes to removing them (pOneWay parts); the window's rows say which are still on this PC
+    $rem = @($Plan | Where-Object { $_.Action -eq 'Apply' -and [bool]$_.RemoveApps -and $script:ById[$_.Id].Removes } | ForEach-Object {
+        $nm = [string]$script:ById[$_.Id].Name
+        $lf = ''; if ($script:Rows -and $script:Rows[[string]$_.Id]) { $lf = [string]$script:Rows[[string]$_.Id].Left }
+        if ($lf) { $nm + ': ' + $lf } else { $nm } })
     $rb = @($Plan | Where-Object { $script:ById[$_.Id].Reboot } | ForEach-Object { $script:ById[$_.Id].Name })
     $s = ('Make {0} change(s) on this PC?' -f $Plan.Count) + $nl + $nl
     if ($Extra) { $s += $Extra + $nl }
@@ -10017,6 +10158,7 @@ function Get-ConfirmText {
     if ($pInst.Count) { $s += ('INSTALL ({0}); the active plan stays the same:' -f $pInst.Count) + $nl + (Format-NameList $pInst) + $nl }
     if ($pDel.Count) { $s += ('DELETE ({0}); if one is the active plan, another plan is made active first:' -f $pDel.Count) + $nl + (Format-NameList $pDel) + $nl }
     if ($one.Count) { $s += ('These cannot be switched back on from here ({0}):' -f $one.Count) + $nl + (Format-NameList $one 20) + $nl }
+    if ($rem.Count) { $s += 'These apps are removed as well, and cannot be put back from here:' + $nl + (Format-NameList $rem 20) + $nl }
     if ($rb.Count)  { $s += 'A restart is needed afterwards for: ' + (($rb | Select-Object -First 6) -join ', ') + $(if ($rb.Count -gt 6) { ', ...' } else { '' }) + $nl + $nl }
     if (@($Plan | Where-Object { -not $script:ById[$_.Id].Once }).Count -gt 0) {
         $s += 'A restore point is created first. Putting a setting back later restores the Windows default.'
@@ -10349,7 +10491,7 @@ function Handle-Event {
     switch ([string]$ev.Kind) {
         'log' { Ui-Log ([string]$ev.Text) ([string]$ev.Color) }
         'state' {
-            Set-RowState ([string]$ev.Id) ([string]$ev.State) ([string]$ev.Detail) ([bool]$script:Scanning) ([string]$ev.Choice) ([string]$ev.Read) ([string]$ev.Mine) ([string]$ev.Diff) ([string]$ev.Vals) ([bool]$ev.AtDef)
+            Set-RowState ([string]$ev.Id) ([string]$ev.State) ([string]$ev.Detail) ([bool]$script:Scanning) ([string]$ev.Choice) ([string]$ev.Read) ([string]$ev.Mine) ([string]$ev.Diff) ([string]$ev.Vals) ([bool]$ev.AtDef) ([string]$ev.Left)
             if ($script:Scanning) { Ui-Progress ([int]$ev.A) ([int]$ev.B) }
             Ui-RefreshRow ([string]$ev.Id)
         }
@@ -10420,7 +10562,7 @@ function Add-GQ {
 
 Add-GQ -Id 'uninstall' -Group 'Before you start' -Gate '' `
     -Q 'Are you OK with uninstalling built-in apps and components that you do not use?' `
-    -Help 'Some settings do not just switch a feature off, they remove something for good: built-in apps, OneDrive, Quick Assist and the Windows AI package. Headroom cannot put those back (most apps can be installed again from the Microsoft Store). Yes allows them. No or Not sure skips every setting that removes something, and the questions about the built-in apps are not asked. Settings that only switch features off are still applied, and each of those can be undone from this app.'
+    -Help 'Some settings do not just switch a feature off, they remove something for good: built-in apps, OneDrive, Quick Assist and the Windows AI package. Headroom cannot put those back (most apps can be installed again from the Microsoft Store). Yes allows them, and lets Remove Windows AI take out the Copilot, Cortana and Edge Game Assist apps and the Windows AI package without asking again. No or Not sure skips every setting that removes something (Remove Windows AI then only changes its settings), and the questions about the built-in apps are not asked. Settings that only switch features off are still applied, and each of those can be undone from this app.'
 Add-GQ -Id 'advanced' -Group 'Before you start' `
     -Q 'Do you also want to be asked the advanced questions?' `
     -Help 'The everyday questions are about how you use this PC. The advanced ones are about settings that lower protection or can get in the way of other things: Windows security prompts (UAC), drive encryption, Windows Update and drivers, the file indexer, troubleshooters, firmware programs, the Microsoft Store and similar. They are what the old Advanced Debloat was made of, and each one is marked in the lists. Yes asks them. No or Not sure skips all of them and applies nothing from them.'
@@ -10530,22 +10672,20 @@ Add-GQ -Id 'clip' -Group 'Accounts and cloud' `
     -Q 'Do you use clipboard history (Win+V) or the cloud clipboard?' `
     -Help 'No stops Windows from keeping a list of what you copied and from syncing the clipboard between your devices. Normal copy and paste (Ctrl+C, Ctrl+V) is not affected.' `
     -No @('clipboard-history', 'clipboard')
+# (build 128) the diagnostic data question turns on Remove Windows Telemetry, which also holds the advertising ID, activity history, feedback,
+# app tracking and device info cards that the ads and device info questions used to own; a card is one switch, so one question owns it
 Add-GQ -Id 'diag' -Group 'Privacy' `
-    -Q 'Do you want to stop Windows sending diagnostic data and error reports to Microsoft, and update sharing with other PCs?' `
-    -Help 'Yes sets diagnostic data to the least Windows allows, turns off error reporting, the telemetry services and scheduled tasks, the data usage meter, Defender sample sending, Defender Core telemetry, inking and typing data collection, the data usage and Office telemetry tasks, and Windows Update sharing with other PCs. Windows Security keeps scanning and updating as normal.' `
-    -Yes @('telemetry', 'telemetry-tasks', 'telemetry-svc', 'svc-telemetry2', 'task-sqm', 'svc-datausage', 'defender-samples', 'defender-core', 'inking', 'deliveryopt', 'svc-dosvc', 'task-dusm', 'task-officetelemetry')
+    -Q 'Do you want to stop Windows collecting diagnostic, advertising and usage data for Microsoft, and update sharing with other PCs?' `
+    -Help 'Yes turns on Remove Windows Telemetry: diagnostic data at the least Windows allows, and error reporting, the telemetry services and scheduled tasks (the Office ones too), the advertising ID, activity history, feedback pop-ups, inking and typing data collection, language list sharing and app-launch tracking, device info downloads, Defender sample sending and Defender Core telemetry all off. It also switches off the data usage meter and Windows Update sharing with other PCs. Windows Security keeps scanning and updating as normal; voice typing (Win+H) stops working, because it uses online speech recognition.' `
+    -Yes @('remove-telemetry', 'svc-datausage', 'deliveryopt', 'svc-dosvc')
 Add-GQ -Id 'ads' -Group 'Privacy' `
-    -Q 'Do you want to stop ads, suggestions and tracking in Windows?' `
-    -Help 'Yes turns off the advertising ID, tailored tips, suggested and auto-installed apps, promo cards in Settings, feedback pop-ups, activity history, app-launch tracking and web results in Start search.' `
-    -Yes @('ads', 'tracking', 'suggestions', 'settings-promo', 'feedback', 'activity', 'search-web')
+    -Q 'Do you want to stop tips, suggestions and web results in Windows?' `
+    -Help 'Yes turns off tailored tips, suggested and auto-installed apps and web results in Start search. (The advertising ID, activity history, feedback pop-ups and app tracking go with the diagnostic data question above.)' `
+    -Yes @('suggestions', 'search-web')
 Add-GQ -Id 'location' -Group 'Privacy' `
     -Q 'Do you use location (Weather, Maps, automatic time zone) or Find my device?' `
     -Help 'No turns location off for the whole PC and turns Find my device off, so the PC is not registered with your Microsoft account. Weather and Maps no longer know where you are, and Set time zone automatically stops working, so the clock will not follow you to a new time zone by itself. Yes or Not sure leaves both as Windows has them.' `
     -No @('location', 'svc-geolocation', 'find-my-device')
-Add-GQ -Id 'devmeta' -Group 'Privacy' `
-    -Q 'Do you want Windows to look up device names, pictures and maker apps online when you plug in hardware?' `
-    -Help 'No stops Windows from downloading device information from the internet. Drivers are not affected: they still come from Windows Update or your own installer. A new device may show with a generic icon and name.' `
-    -No @('device-metadata')
 Add-GQ -Id 'trouble' -Group 'Privacy' `
     -Q 'Do you run old games or programs and rely on the compatibility prompts that Windows shows?' `
     -Help 'That is the Program Compatibility Assistant ("this program might not have installed correctly"), its update task and the power diagnostics task. Compatibility settings you choose yourself in a program''s Properties still apply without it. No switches the assistant off.' `
@@ -10556,8 +10696,8 @@ Add-GQ -Id 'rare' -Group 'Privacy' `
     -No @('svc-misc', 'svc-wallet', 'task-familysafety', 'task-maps')
 Add-GQ -Id 'ai' -Group 'AI and Edge' `
     -Q 'Do you use Copilot or other AI features in Windows, Edge or Chrome?' `
-    -Help 'No switches off Copilot, Recall, Click to Do, AI in Notepad and Paint, text and image generation for apps, voice activation, the AI page in Settings, experimental agentic features and AI in Edge and Chrome. If you allowed uninstalling, it also removes the Copilot app and the Windows AI package.' `
-    -No @('copilot', 'recall', 'ai-apps', 'ai-generative', 'ai-voice', 'ai-page', 'ai-agentic', 'ai-core', 'apps-ai', 'edge-ai', 'edge-ai-more', 'chrome-ai')
+    -Help 'No turns on Remove Windows AI: Copilot, Recall, Click to Do, AI in Notepad and Paint, text and image generation for apps, voice activation, the AI page in Settings, experimental agentic features and AI in Edge and Chrome all off. If you allowed uninstalling, it also removes the Copilot, Cortana and Edge Game Assist apps and the Windows AI package; otherwise those stay.' `
+    -No @('remove-ai')
 Add-GQ -Id 'edge' -Group 'AI and Edge' `
     -Q 'Do you use Microsoft Edge as a browser?' `
     -Help 'Yes still hides the first-run page, rewards and nags and stops Edge from running in the background when it is closed, but leaves Edge''s telemetry and profile sync, its update tasks and its update services as they are. No switches all of that off. The update tasks also keep the WebView2 component up to date, which many apps use: they are only switched off when you answer No.' `
@@ -10886,6 +11026,7 @@ function Write-ConsoleList {
                 $mark = ('  [Windows default: {0}; -Apply turns it {1}]' -f $t.Def, $goes)
             }
             if ($t.OneWay) { $mark += '  [one-way]' }
+            if ($t.Removes) { $mark += '  [can remove apps: asks first]' }
             if ($t.Once) { $mark = '  [runs once when you use -Apply]' }
             if ($t.Choices) {
                 $opts = @($t.Choices | Where-Object { [string]$_.Key -ne 'default' } | ForEach-Object { [string]$_.Key })
@@ -10920,12 +11061,14 @@ function Build-ConsolePlan {
         }
     }
     foreach ($id in @($both.Keys)) { $warn += ("{0}: asked to apply and undo in the same run, skipped" -f $id) }
+    # (build 128) the apps a card can remove (pOneWay) that are still on this PC, from the check
+    $leftOf = { param($tt) if ($tt.Removes -and $States.ContainsKey([string]$tt.Id)) { return [string]$States[[string]$tt.Id].Left }; return '' }
     if ($UsePreset) {
         foreach ($t in $script:Catalog) {
             if (-not $t.Preset) { continue }
             $st = Get-ConsoleState $States $t.Id
             if ($st -eq 'NA') { continue }
-            if ($st -eq 'On' -and -not (Test-Unwritten $t)) { continue }          # (build 125: off only for want of a value: write it)
+            if ($st -eq 'On' -and -not (Test-Unwritten $t) -and -not (& $leftOf $t)) { continue }          # (build 125: off only for want of a value: write it; build 128: or apps left to remove)
             $plan += ,@{ Id = $t.Id; Action = 'Apply' }
             $seen[$t.Id] = 'Apply'
         }
@@ -10960,7 +11103,7 @@ function Build-ConsolePlan {
         }
         if ($sp.Choice) { $warn += ("{0}: has no options, so '{1}' is not understood; use -Apply {0}" -f $t.Id, $sp.Choice); $unknown++; continue }
         if ($st -eq 'NA') { $warn += ("{0}: not available on this PC, skipped" -f $t.Id); continue }
-        if ($st -eq 'On' -and -not (Test-Unwritten $t)) { $warn += ("{0}: already applied, skipped" -f $t.Id); continue }
+        if ($st -eq 'On' -and -not (Test-Unwritten $t) -and -not (& $leftOf $t)) { $warn += ("{0}: already applied, skipped" -f $t.Id); continue }
         $plan += ,@{ Id = $t.Id; Action = 'Apply' }
         $seen[$t.Id] = 'Apply'
     }
@@ -10998,12 +11141,41 @@ function Read-ConsoleYesNo {
 #   - one that -Preset pulled in is asked about here when this console can be answered, otherwise it is skipped.
 # Nothing is asked for a -DryRun (nothing changes). Returns the plan that is left, and warnings for what was left out.
 function Resolve-ConsoleGuards {
-    param($Plan, $ApplyIds, [bool]$Dry)
+    param($Plan, $ApplyIds, [bool]$Dry, $States = $null)
     $keep = @($Plan); $warn = @()
+    $canAsk = Test-ConsoleCanAsk
+    # (build 128) the apps a card can remove (pOneWay) that are still on this PC: asked about when this console can be answered (also for a
+    # card named with -Apply: removing apps cannot be undone), kept otherwise. A -DryRun shows what a Yes would remove.
+    foreach ($it in @($keep)) {
+        if ([string]$it.Action -ne 'Apply') { continue }
+        $t = $script:ById[[string]$it.Id]
+        if (-not $t -or -not $t.Removes) { continue }
+        $lf = ''; if ($States -and $States.ContainsKey([string]$t.Id)) { $lf = [string]$States[[string]$t.Id].Left }
+        if (-not $lf) { continue }
+        if ($Dry) { $it.RemoveApps = $true; continue }
+        if ($canAsk) {
+            Write-Host ''
+            Write-Host 'Remove these apps too?' -ForegroundColor Yellow
+            Write-Host ('"{0}" can also remove these from this PC: {1}. Removed apps cannot be put back from Headroom; switching the card off later puts its settings back and leaves them removed.' -f $t.Name, $lf) -ForegroundColor Gray
+            if (Read-ConsoleYesNo 'Remove them as well? (y = yes, anything else = keep them; only the settings are changed)') { $it.RemoveApps = $true }
+            else { $warn += ("{0}: you answered no, its apps are kept ({1})" -f $t.Id, $lf) }
+        } else {
+            $warn += ("{0}: its apps are kept ({1}): removing them asks first, and this console cannot be asked" -f $t.Id, $lf)
+        }
+    }
+    if (-not $Dry) {
+        # a card that is applied already and was only in the plan for its apps has nothing left to do when they are kept
+        $only = @()
+        foreach ($it in @($keep)) {
+            if ([string]$it.Action -ne 'Apply' -or [bool]$it.RemoveApps) { continue }
+            $t = $script:ById[[string]$it.Id]
+            if ($t -and $t.Removes -and $States -and (Get-ConsoleState $States $t.Id) -eq 'On' -and -not (Test-Unwritten $t)) { $only += [string]$t.Id }
+        }
+        if ($only.Count) { $keep = @(Remove-FromPlan $keep $only) }
+    }
     if ($Dry) { return [pscustomobject]@{ Plan = $keep; Warn = $warn } }
     $named = @{}
     foreach ($raw in @(Split-Ids $ApplyIds)) { $rid = [string](Split-IdChoice $raw).Id; if ($script:ById.ContainsKey($rid)) { $named[$script:ById[$rid].Id] = $true } }
-    $canAsk = Test-ConsoleCanAsk
     foreach ($q in @(Get-GuardQuestions $keep)) {
         $ask = @($q.Ids | Where-Object { -not $named.ContainsKey([string]$_) })
         $said = @($q.Ids | Where-Object { $named.ContainsKey([string]$_) })
@@ -11034,7 +11206,7 @@ function Start-ConsoleMode {
     if ($ShowList -or -not $wanted) { Write-ConsoleList $states }
     if (-not $wanted) { return 0 }
     $r = Build-ConsolePlan $states $UsePreset $ApplyIds $UndoIds
-    $g = Resolve-ConsoleGuards $r.Plan $ApplyIds ([bool]$DryRun)
+    $g = Resolve-ConsoleGuards $r.Plan $ApplyIds ([bool]$DryRun) $states
     $r = [pscustomobject]@{ Plan = @($g.Plan); Warn = @(@($r.Warn) + @($g.Warn)); Unknown = $r.Unknown }
     Write-Host ''
     foreach ($w in @($r.Warn)) { Write-Host ('  ' + $w) -ForegroundColor Yellow }
@@ -13987,6 +14159,48 @@ function Ui-AskGuards {
     return @(Remove-FromPlan $plan $drop)
 }
 
+# (build 128) Before a card that can remove apps (pOneWay parts, "Remove Windows AI") is applied, the user is asked whether to remove the ones
+# still on this PC: one question for every such card in the plan. Yes: the plan item carries RemoveApps = $true. No: the apps stay and only the
+# settings change; a card that is applied already and was only lined up for its apps is dropped from the plan. A row the Question Preset
+# answered for ($row.RemoveAns 'Yes' / 'No', from "uninstall") is not asked. A preview ($dry) shows what a Yes removes (nothing is removed).
+# Returns the plan that is left; the names of the cards whose apps were kept go in $script:RemoveKept.
+function Ui-AskRemovals {
+    param($plan, [bool]$dry)
+    $script:RemoveKept = @()
+    $ask = @()
+    foreach ($it in @($plan)) {
+        if ([string]$it.Action -ne 'Apply') { continue }
+        $row = $script:Rows[[string]$it.Id]
+        if (-not $row -or -not $row.T.Removes -or -not [string]$row.Left) { continue }
+        if ($dry -or [string]$row.RemoveAns -ceq 'Yes') { $it.RemoveApps = $true; continue }
+        if ([string]$row.RemoveAns -ceq 'No') { $it.RemoveApps = $false; continue }
+        $ask += ,$it
+    }
+    if ($ask.Count -gt 0) {
+        $nl = "`r`n"
+        $s = ''
+        foreach ($it in $ask) { $row = $script:Rows[[string]$it.Id]; $s += ('"{0}" can also remove these from this PC: {1}.' -f [string]$row.T.Name, [string]$row.Left) + $nl }
+        $s += $nl + 'Removed apps cannot be put back from Headroom: switching the card off later puts its settings back, and the apps stay removed. Most of them can be installed again from the Microsoft Store, and a Windows feature update can bring some back.' + $nl + $nl
+        $s += 'Yes = remove them as well.' + $nl + 'No = keep them; only the settings are changed.'
+        $yes = [bool](Ui-Ask $s 'Remove these apps too?' $true)
+        foreach ($it in $ask) {
+            $it.RemoveApps = $yes
+            $script:Rows[[string]$it.Id].RemoveAns = $(if ($yes) { 'Yes' } else { 'No' })
+        }
+        if (-not $yes) { $script:RemoveKept = @($ask | ForEach-Object { [string]$script:Rows[[string]$_.Id].T.Name }) }
+    }
+    # a card that is applied already and was only lined up for its apps has nothing left to do when they are kept
+    $drop = @()
+    foreach ($it in @($plan)) {
+        if ([string]$it.Action -ne 'Apply' -or [bool]$it.RemoveApps) { continue }
+        $row = $script:Rows[[string]$it.Id]
+        if ($row -and $row.T.Removes -and [string]$row.State -eq 'On' -and -not (Test-Unwritten $row.T)) { $drop += [string]$it.Id }
+    }
+    if ($drop.Count -eq 0) { return $plan }
+    foreach ($id in $drop) { $script:Rows[[string]$id].Force = '' }          # (RemoveAns stays 'No', so it is not lined up again for them)
+    return @(Remove-FromPlan $plan $drop)
+}
+
 # $Extra is a text for the top of the confirmation, or a script block that is given the plan (after the questions) and returns it
 function Ui-DoApply {
     param($Extra = '', [string]$Title = 'Make these changes?', [bool]$Warn = $false, [bool]$ListShown = $false)
@@ -13998,6 +14212,7 @@ function Ui-DoApply {
     $plan = @(Get-Pending)
     if ($plan.Count -eq 0) { Ui-Status 'Nothing to do - switch some settings on or off first.'; return }
     $dry = [bool]$script:UI.dry.Checked
+    $script:RemoveKept = @()
     if (-not $dry) {
         $plan = @(Ui-AskGuards $plan)
         if (@($script:GuardKept).Count -gt 0) { Ui-RefreshAll }
@@ -14006,10 +14221,25 @@ function Ui-DoApply {
             Ui-Flush
             return
         }
+        # (build 128) the apps a card can remove: asked about after the other questions, before the list of changes
+        $plan = @(Ui-AskRemovals $plan $false)
+        if (@($script:RemoveKept).Count -gt 0) { Ui-RefreshAll }
+        if ($plan.Count -eq 0) {
+            Ui-Status ('Nothing was changed: you chose to keep the apps of {0}.' -f ((@($script:RemoveKept) | ForEach-Object { '"' + $_ + '"' }) -join ', '))
+            Ui-Flush
+            return
+        }
         if (-not $ListShown) {
             if ($Extra -is [scriptblock]) { $x = [string](& $Extra $plan) } else { $x = [string]$Extra }
-            if (-not (Ui-Ask (Get-ConfirmText $plan $x) $Title $Warn)) { $script:ApplyCancelled = $true; return }
+            if (-not (Ui-Ask (Get-ConfirmText $plan $x) $Title $Warn)) {
+                $script:ApplyCancelled = $true
+                # (build 128) the answer about removing apps was for this run: asked again next time
+                foreach ($it in $plan) { $rr = $script:Rows[[string]$it.Id]; if ($rr -and $rr.T.Removes) { $rr.RemoveAns = '' } }
+                return
+            }
         }
+    } else {
+        $plan = @(Ui-AskRemovals $plan $true)          # (build 128) a preview shows what a Yes to removing the apps would remove
     }
     foreach ($p in $plan) { $r = $script:Rows[[string]$p.Id]; $r.Note = 'Waiting...'; $r.NoteDetail = '' }
     $script:Applying = $true
@@ -14018,6 +14248,7 @@ function Ui-DoApply {
     Ui-RefreshAll
     Ui-Progress 0 1
     if (@($script:GuardKept).Count -gt 0) { Ui-Note ('Left as it is because you answered No: ' + ((@($script:GuardKept)) -join '; ')) 'Yellow' }
+    if (@($script:RemoveKept).Count -gt 0) { Ui-Note ('Apps kept because you answered No: ' + ((@($script:RemoveKept)) -join '; ')) 'Yellow' }
     if ($dry) { Ui-Status 'Preview running - nothing is changed...' } else { Ui-Status 'Making changes... (the log below shows each step)' }
     try {
         Start-EngineJob 'apply' $plan $dry
@@ -14176,7 +14407,7 @@ function Ui-StartScan {
     }
     foreach ($id in @($script:Rows.Keys)) {
         $r = $script:Rows[$id]
-        $r.State = 'Checking'; $r.Detail = 'Checking...'; $r.Want = $false; $r.Force = ''; $r.Choice = ''; $r.Pick = ''; $r.Note = ''; $r.NoteDetail = ''
+        $r.State = 'Checking'; $r.Detail = 'Checking...'; $r.Want = $false; $r.Force = ''; $r.Choice = ''; $r.Pick = ''; $r.Note = ''; $r.NoteDetail = ''; $r.Left = ''; $r.RemoveAns = ''
     }
     $script:Scanning = $true
     $script:WaitText = ''
@@ -17800,7 +18031,7 @@ function Ui-WelcomeTick {
 $script:PW = $null                  # the open window: Form, Rich, Key, Result, Opt (the three choices), Act (the buttons below), Status, Changed
 
 $script:PresetDesc = @{
-    recommended = 'The recommended set for a gaming PC. It removes telemetry and tracking, turns off network sharing and power saving, tunes Windows for games, tidies how Windows looks and switches off AI and Edge extras. It does not uninstall any app. You see the full list of changes first, and each change can be undone from this app.'
+    recommended = 'The recommended set for a gaming PC. It removes telemetry and tracking, turns off network sharing and power saving, tunes Windows for games, tidies how Windows looks and switches off AI and Edge extras. It uninstalls no app unless you say Yes when Remove Windows AI asks about the Copilot, Cortana, Edge Game Assist and AI core apps. You see the full list of changes first, and each change can be undone from this app (apps that were removed stay removed).'
     custom = 'Your own configuration. Below is what is applied on this PC right now and what is not. Save it to a file and keep the file somewhere safe (a USB drive or a cloud folder): after you wipe this PC and install Windows again, open Headroom, come back to this window, press Open configuration and then Confirm changes, and every one of those settings that is not on yet is applied. The window shows what is already enabled and what will be changed first.'
 }
 
@@ -17808,8 +18039,10 @@ $script:PresetDesc = @{
 # Short lines on purpose: the text box has no hanging indent, so a long line would wrap under its dash.
 $script:RecommendedSummary = @(
     @{ H = 'Privacy and telemetry'; L = @(
-        'Telemetry and error reporting off, with its services and scheduled tasks',
-        'Advertising ID, activity history, feedback pop-ups and app-launch tracking off',
+        'Remove Windows Telemetry: diagnostic data and error reporting off',
+        'Its telemetry services and scheduled tasks off (Office ones too)',
+        'Advertising ID, activity history, feedback pop-ups and app tracking off',
+        'Inking and typing data, device info downloads off',
         'Defender sample sending and Defender Core telemetry off',
         'Store apps cannot run in the background; clipboard history (Win+V) off',
         'Location services stay as they are') }
@@ -17833,14 +18066,15 @@ $script:RecommendedSummary = @(
         'Widgets, Chat, search and Task View taskbar buttons hidden',
         'Start menu Recommended section hidden; Dynamic Lighting off',
         'Notifications, ads and suggestions off; no web results in Start search',
-        'Copilot and Microsoft account cards hidden in Settings',
         'File Explorer: classic right-click menu; Home and Gallery removed from the side pane') }
     @{ H = 'AI features'; L = @(
-        'Copilot, Recall, Click to Do and AI in Notepad and Paint off',
-        'Text and image generation for apps and voice activation off',
-        'AI components page hidden in Settings') }
+        'Remove Windows AI: Copilot, Recall, Click to Do off',
+        'AI in Notepad, Paint, Edge and Chrome off',
+        'Text and image generation, voice activation, agentic features off',
+        'AI components page hidden in Settings',
+        'Asks before it removes the Copilot, Cortana and AI core apps') }
     @{ H = 'Microsoft Edge'; L = @(
-        'Copilot sidebar, AI features, telemetry and sync off',
+        'Telemetry and sync off (its AI is part of Remove Windows AI)',
         'Startup boost, background running, first-run page, rewards and other nags off',
         'Update services on demand; background update tasks off') }
 )
@@ -17867,12 +18101,11 @@ $script:AdvancedSummary = @(
         'Search indexer on demand; smart card and Xbox services off',
         'Printing off (it asks first)',
         'SMS Router, Smart Card Removal Policy, Biometric and both Sensor services off',
-        'Software Quality Metrics, Maps update, Family Safety, Power Diagnostics tasks off') }
-    @{ H = 'File Explorer and AI'; L = @(
-        'File Explorer opens to This PC',
-        'Windows AI core package removed') }
+        'Maps update, Family Safety and Power Diagnostics tasks off') }
+    @{ H = 'File Explorer'; L = @(
+        'File Explorer opens to This PC') }
     @{ H = 'Apps removed (cannot be put back from this app)'; L = @(
-        'Copilot and Cortana, News, Weather, Maps, Bing Search',
+        'News, Weather, Maps, Bing Search',
         'Mail, Calendar, Outlook, People, Teams, Phone Link',
         'Media Player, Movies & TV, Sticky Notes, To Do, OneNote, Whiteboard',
         'Power Automate, Help, Tips, Feedback Hub, Clipchamp, Solitaire and other extras',
@@ -17953,7 +18186,7 @@ function Get-PresetSplit {
     $on = @(); $chg = @()
     foreach ($r in $avail) {
         # (build 125: a switch Windows ships off that is off only for want of a value is a change too: Confirm changes writes that value)
-        $isOn = ($r.State -eq 'On' -and -not (Test-Unwritten $r.T))
+        $isOn = ($r.State -eq 'On' -and -not (Test-RowUnwritten $r $key))          # (build 128: or apps left that it can remove)
         if ($isOn -and $key -eq 'personal' -and $r.T.Choices) {
             $pick = [string]$saved[[string]$r.T.Id]
             if ($pick -and [string]$r.Choice -ne $pick) { $isOn = $false }
@@ -17978,17 +18211,26 @@ function Get-PresetSplit {
             $chg = @(foreach ($id in @($script:Rows.Keys)) { if ($have.ContainsKey([string]$id)) { $script:Rows[$id] } })
         }
     }
-    return @{ Rows = $rows; Avail = $avail; Na = ($rows.Count - $avail.Count); On = $on; Change = $chg; ResetIds = $resetIds; Checking = (@($avail | Where-Object { $_.State -eq 'Checking' }).Count + $resetChecking) }
+    return @{ Rows = $rows; Avail = $avail; Na = ($rows.Count - $avail.Count); On = $on; Change = $chg; ResetIds = $resetIds; Checking = (@($avail | Where-Object { $_.State -eq 'Checking' }).Count + $resetChecking); Key = $key }
 }
 
 # What is written after a setting that will be changed: the things to know before confirming
 function Get-PresetChangeMark {
-    param($r)
+    param($r, [string]$key = '')
     $m = @()
     if ($r.T.OneWay) { $m += 'cannot be put back' }
     if (Get-NotRecReason $r.T) { $m += 'not recommended' }
     if ($r.T.Ask) { $m += 'asks first' }
-    if ([string]$r.State -eq 'On' -and (Test-Unwritten $r.T)) { $m += 'already off; the values that go with it are written' }          # (build 125; build 126 wording)
+    $pos = 'off'; if (Get-SwitchOn $r.T $true) { $pos = 'on' }          # (build 128: a "Remove ..." card is on when applied)
+    if ([string]$r.State -eq 'On' -and (Test-Unwritten $r.T)) { $m += ('already {0}; the values that go with it are written' -f $pos) }          # (build 125; build 126 wording)
+    elseif ([string]$r.State -eq 'On' -and (Test-RemoveLeft $r $key)) { $m += ('already ' + $pos) }
+    # (build 128) the apps a card can remove that are still on this PC: asked about first, or, for the Question Preset, what "uninstall" says
+    if ($r.T.Removes -and [string]$r.Left) {
+        if ($key -eq 'guided') {
+            if ([string]$script:GuidedAnswers['uninstall'] -ceq 'Yes') { $m += ('removes ' + [string]$r.Left + ', as you allowed uninstalling') }
+            else { $m += ('keeps ' + [string]$r.Left + ': uninstalling is not allowed') }
+        } else { $m += ('asks before it removes ' + [string]$r.Left) }
+    }
     if ($r.T.Choices -and $script:Personal.Picks.ContainsKey([string]$r.T.Id)) {
         $k = [string]$script:Personal.Picks[[string]$r.T.Id]
         $c = @($r.T.Choices | Where-Object { [string]$_.Key -eq $k } | Select-Object -First 1)
@@ -18009,7 +18251,8 @@ function Add-PresetChangeList {
     $nl = "`r`n"
     if ($sp.Change.Count -gt 0) {
         [void]$p.Add(@{ S = 'wait'; C = ''; T = $nl + ('Will be changed ({0})' -f $sp.Change.Count) + $nl })
-        Add-PresetCatLines $p $sp.Change { param($r) Get-PresetChangeMark $r } 'line' 'last' $sp.ResetIds
+        $mk = [string]$sp.Key
+        Add-PresetCatLines $p $sp.Change ({ param($r) Get-PresetChangeMark $r $mk }.GetNewClosure()) 'line' 'last' $sp.ResetIds
     } elseif ($sp.Checking -eq 0 -and $sp.Avail.Count -gt 0) {
         [void]$p.Add(@{ S = 'good'; C = ''; T = $nl + 'Nothing to change: everything in this preset is already enabled on this PC.' + $nl })
     }
@@ -18092,6 +18335,12 @@ function Add-GuidedNameLines {
             if (-not $allow) { $m += '; skipped unless you allow uninstalling' }
             [void]$parts.Add(@{ S = 'note'; C = ''; T = $m + ')' })
         }
+        if ($t -and $t.Removes) {
+            # (build 128) a card that can also remove apps (pOneWay): the answer to "uninstall" decides whether they go
+            $wl = (@(@($t.Parts) | Where-Object { $_.OneWay } | ForEach-Object { [string]$_.Label }) -join ', ')
+            if ($allow) { $m = ('   (also removes {0}, for good)' -f $wl) } else { $m = ('   (keeps {0}: removing them needs a Yes to uninstalling)' -f $wl) }
+            [void]$parts.Add(@{ S = 'note'; C = ''; T = $m })
+        }
         [void]$parts.Add(@{ S = 'line'; C = ''; T = $nl })
     }
 }
@@ -18144,6 +18393,7 @@ function Get-GuidedQuestionParts {
     if ($owned.Count) {
         $dt = 'Use default leaves all of these as Windows has them: the ones that are changed on this PC are put back to the Windows default when you press Confirm changes.'
         if (@($owned | Where-Object { $script:ById[[string]$_] -and $script:ById[[string]$_].OneWay }).Count) { $dt += ' Settings that remove an app cannot be put back, so those stay as they are.' }
+        elseif (@($owned | Where-Object { $script:ById[[string]$_] -and $script:ById[[string]$_].Removes }).Count) { $dt += ' Apps that were removed stay removed: they cannot be put back from here.' }
     } else {
         $dt = 'Use default does the same as Not sure for this question.'
     }
@@ -18308,6 +18558,11 @@ function Get-PresetWinParts {
     $one = @($chg | Where-Object { $_.T.OneWay } | ForEach-Object { [string]$_.T.Name })
     if ($one.Count) {
         [void]$p.Add(@{ S = 'last'; C = ''; T = $nl + ('{0} of these cannot be put back from this app (removed apps can usually be installed again from the Microsoft Store):' -f $one.Count) + $nl + (Format-NameList $one 20) })
+    }
+    # (build 128) the cards that can also remove apps that are still on this PC (pOneWay): asked about before anything is changed
+    $rem = @($chg | Where-Object { $_.T.Removes -and [string]$_.Left } | ForEach-Object { [string]$_.T.Name + ': ' + [string]$_.Left })
+    if ($rem.Count) {
+        [void]$p.Add(@{ S = 'last'; C = ''; T = $nl + 'These can also remove apps that are still on this PC; you are asked first, and No changes only their settings:' + $nl + (Format-NameList $rem 20) })
     }
     $rb = @($chg | Where-Object { $_.T.Reboot } | ForEach-Object { [string]$_.T.Name })
     if ($rb.Count) {
