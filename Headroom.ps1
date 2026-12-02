@@ -1586,7 +1586,7 @@ function Add-Tweak {
     # -Unproven: the setting is harmless as far as is known, but it may not change anything on a PC (the description says why);
     # the card carries a "May do nothing" tag (on the "Placebo Tweaks - Not Recommended" page the page name says it, so the tag is not repeated).
     # -Untested: an idea taken from other debloat scripts that has not been checked for gaming. The card carries an "Untested" tag, and
-    # "Apply all" and "Turn all on" leave it out wherever it is listed (you switch it on yourself).
+    # "Apply all" and "Tweak all" leave it out wherever it is listed (you switch it on yourself).
     # -NotRec: a short reason why this script does not recommend switching the setting on. The card then shows "Not recommended" next
     # to its risk badge and the reason on hover and in the details. Every -Unproven setting counts as not recommended without it.
     param([string]$Id, [string]$Cat, [string]$Name, [string]$Desc, $Parts,
@@ -1599,7 +1599,7 @@ function Add-Tweak {
     # -Def: what the Windows default looks like on the switch: 'On' or 'Off' (without -Def: On for an -Inv setting, Off for the others),
     #   or a short text such as 'Depends on the PC' where it differs from PC to PC.  The card shows it as "Windows default: ...".
     # -Once: an action that is run when asked (a clean-up), not a switch. It is never "applied": it reads Off (Ready to run) every time,
-    # keeps no undo record, has nothing to undo, and is never part of the Recommended preset, "Apply all" or "Turn all on".
+    # keeps no undo record, has nothing to undo, and is never part of the Recommended preset, "Apply all" or "Tweak all".
     # Its custom part's Apply says what it did by setting $script:RunResult.
     # -Cleanup: a run-once action that deletes files (Disk Cleanup, Temporary files): the details and the question before it runs say
     # that what it deletes is gone for good. A run-once action without it changes something else (it puts a power plan back, for example).
@@ -6679,7 +6679,7 @@ Add-Tweak -Id 'svchost-merge' -Cat $cSvc -Inv -Def 'On' -Preset -Reboot -Risk 'n
     )
 
 # Every setting that only changes services is on this page, so they are all in one place. The last eight are untested ideas from
-# other debloat scripts (-Untested): "Apply all" and "Turn all on" leave them out, and each one is its own card so it can be switched alone.
+# other debloat scripts (-Untested): "Apply all" and "Tweak all" leave them out, and each one is its own card so it can be switched alone.
 Add-Tweak -Id 'syncsvc' -Cat $cSvc -Inv -Def 'On' -Risk 'note' -Name 'Contacts, mail and calendar sync services' `
     -Desc 'On: the per-user background services that sync contacts, mail and calendar for the Mail and Calendar apps and Phone Link are enabled. Off: they are disabled. Leave this on if you use those apps.' `
     -Parts @(
@@ -9116,7 +9116,7 @@ $script:Scanning = $false       # the check of the PC is running
 $script:Applying = $false       # changes are being made
 $script:RunDry = $false         # the run that $script:Applying stands for is a Preview only (build 128: Ui-Note then writes no log file)
 $script:Building = $false       # the list is being filled in; ignore tick events
-# One page of the side menu is not a list of settings but a read-out (an "info page"): the Home page the app opens to. It takes the
+# One page of the rail is not a list of settings but a read-out (an "info page"): the Home page the app opens to. It takes the
 # place of a category name in $script:NavCat.
 $script:PageHome = '#home'
 function Test-InfoPage { param([string]$cat) return ($cat -eq $script:PageHome) }
@@ -9437,7 +9437,7 @@ function Test-OffIsExplicit {
 # Tick or untick everything in one group that the filter is showing. Returns how many rows changed.
 function Set-GroupWant {
     # $cat = '' means every page ("All settings"). Never ticked in bulk: a run-once action (a clean-up), and the settings "Apply all" leaves
-    # out on purpose (Get-ApplyAllSkip). "Turn all off" on "All settings" leaves those alone too.
+    # out on purpose (Get-ApplyAllSkip). "Reset all" on "All settings" leaves those alone too.
     param([string]$cat, [bool]$want)
     $changed = 0
     foreach ($id in @($script:Rows.Keys)) {
@@ -9462,7 +9462,7 @@ function Set-GroupWant {
     return $changed
 }
 
-# The settings "Turn all on" leaves out on this page ($cat = '' for all of them): the ones "Apply all" leaves out, that are not on yet
+# The settings "Tweak all" leaves out on this page ($cat = '' for all of them): the ones "Apply all" leaves out, that are not on yet
 function Get-GroupLeftOut {
     param([string]$cat)
     $left = @()
@@ -10053,7 +10053,8 @@ function Split-CatName {
     return @{ Short = $short; Hint = $hint }
 }
 
-# The name in the side menu (a few are shortened so that they fit; the page itself, and its title, carry the full name)
+# The short name of a page: its icon is drawn by this name (Ui-PaintIcon). A few are shortened; the page itself, its title and its
+# section card carry the full name.
 function Get-NavTitle {
     param([string]$cat)
     $s = (Split-CatName $cat).Short
@@ -11479,7 +11480,7 @@ $script:Native = $null            # the Windows calls (dark title bar, ...), $nu
 $script:LogBuf = New-Object System.Collections.ArrayList
 $script:DList = $false            # the list needs repainting
 $script:DHead = $false            # group counts need recomputing
-$script:DNav = $false             # the side menu, the page title and the numbers on the filter buttons need recomputing
+$script:DNav = $false             # the rail, the page title and the numbers on the filter buttons need recomputing
 $script:DCounts = $false          # the button / change count needs recomputing
 $script:DDetail = $false          # the description window needs refilling
 $script:DVals = $false            # the values window ("</>") needs refilling
@@ -11537,6 +11538,9 @@ function Ui-InitTheme {
         RaisedDown = (Rgb 50 50 50)
         BtnFill   = (Rgb 45 45 45)       # a button on the page (header, footer, dialogs): Windows 11's control fill, with a hairline
         BtnHot    = (Rgb 52 52 52)
+        BtnEdgeLow = (Rgb 54 54 54)                 # (build 128) the bottom edge of a button, a little darker than its top (Windows 11)
+        PrimaryEdge = (Rgb 58 156 207)              # (build 128) the bottom edge of the blue button
+        TrackHot  = (Rgb 50 50 50)                  # (build 128) an off switch under the pointer
         BtnDown   = (Rgb 39 39 39)
         BtnEdge   = (Rgb 66 66 66)       # the hairline round a button and a tab group
         Border    = (Rgb 72 72 72)
@@ -11612,7 +11616,7 @@ function Ui-InitMetrics {
         # a Home card (build 126): Row is about the height of one line of the list (paging with the keys), the rest are the parts of a card
         Row = (Px 120); Gap = (Px 12); Head = (Px 56); Pad = (Px 22); TogW = (Px 40); TogH = (Px 20); ChoiceH = (Px 30)
         CardTop = (Px 16); CardBottom = (Px 16); IdH = (Px 18); TitleH = (Px 30); TagH = (Px 26); TagIcon = (Px 14); DescLH = (Px 20); DescN = 2
-        BotH = (Px 32); BtnH = (Px 30); CodeW = (Px 34)
+        BotH = (Px 32); BtnH = (Px 30); CtlH = (Px 32); CodeW = (Px 34)
         BadgeH = (Px 22); BadgeIcon = (Px 12); BadgeR = (Px 4)           # the risk badge and View Description (build 126: the size of the status chip)
         Sb = (Px 14); Top = (Px 6); Bottom = (Px 16); Radius = (Px 8); BtnR = (Px 4)
         ChipH = (Px 24); CountW = (Px 112)
@@ -12155,16 +12159,18 @@ function Ui-PaintBtn {
     $r = [Math]::Min($M.BtnR, [int]($h / 2))
     Ui-Fill $g $behind 0 0 $w $h
     if ($kind -eq 'choice' -or $kind -eq 'choiceon') {
-        # a choice in a list (the preset window): flat like a page of the side menu - a fill and no outline, the name at the left
+        # a choice in a list (the preset window): flat like a page of the rail - a fill and no outline, the name at the left, the corners
+        # as round as the rail's (build 128)
         $csel = ($kind -eq 'choiceon')
-        if ($csel) { Ui-FillRound $g $Th.SideSel 0 0 $w $h (Px 12) }
-        elseif ($hot) { Ui-FillRound $g $Th.SideHot 0 0 $w $h (Px 12) }
-        else { Ui-FillRound $g $Th.SideBox 0 0 $w $h (Px 12) }
+        $crad = Px 6
+        if ($csel) { Ui-FillRound $g $Th.SideSel 0 0 $w $h $crad }
+        elseif ($hot) { Ui-FillRound $g $Th.SideHot 0 0 $w $h $crad }
+        else { Ui-FillRound $g $Th.SideBox 0 0 $w $h $crad }
         $ccol = $Th.Mute
         $cfont = Ui-Font 'nav'
         if ($csel) { $ccol = $Th.Text; $cfont = Ui-Font 'navb' } elseif ($hot) { $ccol = $Th.Text }
         Ui-Text $g ([string]$b.Text) $cfont $ccol (Px 16) 0 ($w - (Px 32)) $h $TF.L
-        if ($on -and ($b.Focused -eq $true)) { Ui-StrokeRound $g $Th.Accent 1.5 0 0 $w $h (Px 12) }
+        if ($on -and ($b.Focused -eq $true)) { Ui-StrokeRound $g $Th.Accent 1.5 0 0 $w $h $crad }
         return
     }
     if ($kind -eq 'tabon') {
@@ -12180,8 +12186,17 @@ function Ui-PaintBtn {
         if ($kind -eq 'tab') { $iy = Px 2; Ui-FillRound $g $back 0 $iy $w ($h - 2 * $iy) $r } else { Ui-FillRound $g $back 0 0 $w $h $r }
     }
     if ([int]$fa.BorderSize -gt 0) { Ui-StrokeRound $g $fa.BorderColor 1 0 0 $w $h $r }
+    # (build 128) Windows 11's buttons are a touch darker along their bottom edge: a hairline there, between the round corners
+    if ($on -and -not $isTab -and $h -ge (Px 24)) {
+        $low = $null
+        if ($kind -eq 'primary') { $low = $Th.PrimaryEdge }
+        elseif ([int]$fa.BorderSize -gt 0) { $low = $Th.BtnEdgeLow }
+        # (on the last row of pixels, as the outline is: half a pixel up from the edge)
+        if ($low) { $g.DrawLine((Ui-Pen $low 1), [single]($r + 1), [single]($h - 0.5), [single]($w - $r - 1), [single]($h - 0.5)) }
+    }
     $fore = $b.ForeColor
     if (($kind -eq 'chip' -or $kind -eq 'tab') -and $hot) { $fore = $Th.Text }
+    if ($down -and $kind -ne 'primary' -and -not $isTab) { $fore = $Th.Sub }        # (build 128) pressed: the words go a little grey
     $font = Ui-Font 'btn'
     if ($big) { $font = Ui-Font 'bigbtn' }
     $label = [string]$b.Text
@@ -12220,7 +12235,8 @@ function Ui-PaintBtn {
     if ($on -and ($b.Focused -eq $true)) { Ui-StrokeRound $g $Th.Accent 1.5 0 0 $w $h $r }
 }
 
-# "Preview only": the label on the left and a small switch on the right
+# "Preview only": the words and then the switch (build 128: no box round them, like a switch in Windows 11; the switch is the list's
+# size, and its knob grows under the pointer)
 function Ui-PaintSwitch {
     param($b, $g)
     $Th = $script:Th
@@ -12232,22 +12248,19 @@ function Ui-PaintSwitch {
     $on = [bool]$b.Checked
     $behind = Ui-BehindColor $b
     $hot = ($script:BtnHot -eq $b)
-    $back = $Th.BtnFill
-    if ($hot) { $back = $Th.BtnHot }
     Ui-Fill $g $behind 0 0 $w $h
-    Ui-FillRound $g $back 0 0 $w $h $M.BtnR
-    Ui-StrokeRound $g $Th.BtnEdge 1 0 0 $w $h $M.BtnR
     $fore = $Th.Sub
-    if ($on) { $fore = $Th.Text }
-    $swW = Px 36
-    $swH = Px 20
-    Ui-Text $g ([string]$b.Text) (Ui-Font 'btn') $fore (Px 14) 0 ($w - $swW - (Px 36)) $h $TF.L
-    Ui-DrawToggle $g ($w - $swW - (Px 14)) ([int](($h - $swH) / 2)) $on $true $swW $swH
+    if ($on -or $hot) { $fore = $Th.Text }
+    $swW = $M.TogW
+    $swH = $M.TogH
+    $sx = $w - $swW - (Px 4)
+    Ui-Text $g ([string]$b.Text) (Ui-Font 'btn') $fore (Px 4) 0 ([Math]::Max(0, $sx - (Px 16))) $h $TF.L
+    Ui-DrawToggle $g $sx ([int](($h - $swH) / 2)) $on $true $swW $swH $hot
     if ($b.Focused -eq $true) { Ui-StrokeRound $g $Th.Accent 1.5 0 0 $w $h $M.BtnR }
 }
 
 function New-Btn {
-    param([string]$text, [int]$w, [string]$kind = 'secondary', [string]$tip = '', [int]$h = 36)
+    param([string]$text, [int]$w, [string]$kind = 'secondary', [string]$tip = '', [int]$h = 32)
     $b = New-Object System.Windows.Forms.Button
     $b.Text = $text
     $b.Size = New-Object System.Drawing.Size((Px $w), (Px $h))
@@ -12365,13 +12378,13 @@ function Ui-AskDark {
         $bar.Dock = [System.Windows.Forms.DockStyle]::Bottom
         $bar.Height = (Px 64)
         $bar.BackColor = $Th.Bg
-        $no = New-Btn 'No' 96 'secondary' '' 36
-        $yes = New-Btn 'Yes' 96 'primary' '' 36
+        $no = New-Btn 'No' 96 'secondary' '' 32
+        $yes = New-Btn 'Yes' 96 'primary' '' 32
         $no.DialogResult = [System.Windows.Forms.DialogResult]::No
         $yes.DialogResult = [System.Windows.Forms.DialogResult]::Yes
         $cw = $f.ClientSize.Width
-        $no.Location = New-Object System.Drawing.Point(($cw - (Px 20) - $no.Width), (Px 14))
-        $yes.Location = New-Object System.Drawing.Point(($no.Left - (Px 10) - $yes.Width), (Px 14))
+        $no.Location = New-Object System.Drawing.Point(($cw - (Px 20) - $no.Width), (Px 16))
+        $yes.Location = New-Object System.Drawing.Point(($no.Left - (Px 10) - $yes.Width), (Px 16))
         $bar.Controls.Add($yes)
         $bar.Controls.Add($no)
 
@@ -12805,7 +12818,7 @@ function Ui-RebuildList {
     if ($script:UI.find) { $text = ([string]$script:UI.find.Text).Trim() }
     $mode = [string]$script:Mode
     $risk = [string]$script:Risk
-    # a search looks at every category; with nothing typed the list shows the category that is picked in the side menu
+    # a search looks at every category; with nothing typed the list shows the page that is open (a category, a group page, Home or All settings)
     $pageCat = ''
     if ($text -eq '') { $pageCat = [string]$script:NavCat }
     $infoPage = [bool](Test-InfoPage $pageCat)
@@ -12909,26 +12922,30 @@ function Ui-SetMode {
 }
 
 # ----------------------------------------------------------- painting ---------------
-# The switch. $w and $h default to the size used in the list. On: blue with a white knob. Off: grey with an outline and a light knob.
+# The switch. $w and $h default to the size used in the list. On: light blue with a black knob (Windows 11). Off: a dark track with a
+# light outline and a light knob. Not available: grey, no outline. (build 128) Like Windows 11's: the knob is 12 of the 20 and grows to
+# 14 under the pointer ($hot), which also lightens an off track and darkens an on one a little. Its centre stays where it was.
 function Ui-DrawToggle {
-    param($g, [int]$x, [int]$y, [bool]$on, [bool]$enabled, [int]$w = 0, [int]$h = 0)
+    param($g, [int]$x, [int]$y, [bool]$on, [bool]$enabled, [int]$w = 0, [int]$h = 0, [bool]$hot = $false)
     $Th = $script:Th
     $M = $script:M
     if ($w -le 0) { $w = $M.TogW }
     if ($h -le 0) { $h = $M.TogH }
+    $hot = ($hot -and $enabled)
     $track = $Th.Track
     $knob = $Th.KnobOff
     $edge = $Th.TrackEdge
     if (-not $enabled) { $track = $Th.TrackOff; $knob = $Th.KnobDim; $edge = $null }
-    elseif ($on) { $track = $Th.Accent; $knob = $Th.KnobOn; $edge = $null }
+    elseif ($on) { $track = $Th.Accent; $knob = $Th.KnobOn; $edge = $null; if ($hot) { $track = $Th.PrimaryHot } }
+    elseif ($hot) { $track = $Th.TrackHot }
     Ui-FillRound $g $track $x $y $w $h ([int]($h / 2))
     if ($edge) { Ui-StrokeRound $g $edge 1 $x $y $w $h ([int]($h / 2)) }
     $pad = [Math]::Max(3, [int]($h / 5))
-    $d = $h - 2 * $pad
-    if ($on -and $enabled) { $d += [Math]::Max(1, [int]($h / 12)) }       # a slightly bigger knob when on, like Windows 11
-    $kx = $x + $pad
-    if ($on) { $kx = $x + $w - $d - $pad }
-    Ui-FillOval $g $knob $kx ($y + [int](($h - $d) / 2)) $d $d
+    $d = $h - 2 * $pad                           # 12 at 20
+    $cx = $x + $pad + $d / 2.0                   # the knob's centre: at the left when off, at the right when on
+    if ($on) { $cx = $x + $w - $pad - $d / 2.0 }
+    if ($hot) { $d += [Math]::Max(2, [int]($h / 10)) }       # 14 at 20
+    Ui-FillOval $g $knob ([int][Math]::Round($cx - $d / 2.0)) ($y + [int](($h - $d) / 2)) $d $d
 }
 
 function Ui-PaintHead {
@@ -13319,7 +13336,7 @@ function Ui-PaintRow {
     if (-not $on) { $dc = $Th.Dim }
     $dl = @(Ui-DescLines $e $o.TextW $o.DescN)
     for ($li = 0; $li -lt $dl.Count; $li++) { Ui-Text $g ([string]$dl[$li]) (Ui-Font 'rowDesc') $dc $tx ($y + $o.DescY + $li * $o.DescLH) $o.TextW $o.DescLH $TF.L }
-    # the line of pills: the risk badge (filled, with its icon and white words), the tags, the id at the right end
+    # the line of pills: the risk badge (filled, with its icon and white words), then the tags; the id is on the title's line
     $rk = [string]$e.RiskKey
     $rf = $Th['Badge' + $rk]; if (-not $rf) { $rf = $Th[$rk] }          # (build 128: the badge's own darker fill where it has one)
     if (-not $on -or -not $rf) { $rf = $Th.Raised }
@@ -13346,7 +13363,7 @@ function Ui-PaintRow {
     }
     Ui-CardBtn $g ($x + $o.ViewX) ($y + $o.ViewY) $o.ViewW $o.ViewH 'View Description' '' ($hot -and $script:HotZone -eq 'viewdesc') $true $true
     Ui-CardBtn $g ($x + $o.CodeX) ($y + $o.CodeY) $o.CodeW $o.CodeH '</>' 'code' ($hot -and $script:HotZone -eq 'code') $true
-    if (-not $e.Choices) { Ui-DrawToggle $g ($x + $o.TogX) ($y + $o.TogY) ([bool]$e.Checked) $on }
+    if (-not $e.Choices) { Ui-DrawToggle $g ($x + $o.TogX) ($y + $o.TogY) ([bool]$e.Checked) $on 0 0 ($hot -and $script:HotZone -eq 'toggle') }
 }
 
 # (build 128) A section card of a group page: the icon, the page's name and a line about it at the left; the numbers (applied, waiting)
@@ -14418,8 +14435,9 @@ function Ui-PaintReapply {
         $lineHot = ($hot -eq ('line:' + $i))
         $fill = $Th.Card
         if ($lineHot -or $hot -eq ('check:' + $i)) { $fill = $Th.CardHot }
-        Ui-FillRound $g $fill $pad $iy $iw ([int]$it.H) (Px 10)
-        # the tick box: blue with a white tick when ticked, an outline when not
+        Ui-FillRound $g $fill $pad $iy $iw ([int]$it.H) $script:M.CardR          # (build 128) a row like the main list's: a hairline round it
+        Ui-StrokeRound $g $Th.CardEdge 1 $pad $iy $iw ([int]$it.H) $script:M.CardR
+        # the tick box: light blue with a black tick when ticked (Windows 11), an outline when not
         $cb = Px 18
         $cx = $pad + (Px 16)
         $cy = $iy + (Px 15)
@@ -14443,10 +14461,9 @@ function Ui-PaintReapply {
         $tag = 'Changed back'
         if ([string]$it.Kind -eq 'partial') { $tag = 'Partly applied' }
         $tagF = Ui-Font 'smallb'
-        $tagW = (Ui-Measure $g $tag $tagF) + (Px 20)
+        $tagW = Get-PillW $tag $tagF $false
         $tx = $pad + $iw - (Px 14) - $tagW
-        Ui-FillRound $g $Th.WarnSoft $tx ($iy + (Px 13)) $tagW (Px 22) (Px 6)
-        Ui-Text $g $tag $tagF $Th.Warn $tx ($iy + (Px 13)) $tagW (Px 22) $TF.C
+        Ui-PaintPill $g $tx ($iy + (Px 13)) $tagW $script:M.BadgeH $tag $Th.WarnSoft $null $Th.Warn '' $tagF          # (build 128) a pill like a row's chip
         $cnt = 0
         foreach ($c in @($it.Changes)) { if ([int]$c.More -gt 0) { $cnt += [int]$c.More } else { $cnt++ } }
         $ct = ''
@@ -14611,8 +14628,8 @@ function Ui-BuildReapplyWindow {
     $head.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
     $head.Padding = New-Object System.Windows.Forms.Padding((Px 24), (Px 4), (Px 24), 0)
     $bar = New-Pnl 'Bottom' (Px 64) $Th.Bg
-    $no = New-Btn 'Leave as is' 120 'secondary' 'Change nothing. You are not asked about these settings again until Headroom is opened again.' 36
-    $yes = New-Btn 'Apply again' 128 'primary' 'Set the values of the ticked settings the way Headroom sets them (a restore point is made first).' 36
+    $no = New-Btn 'Leave as is' 120 'secondary' 'Change nothing. You are not asked about these settings again until Headroom is opened again.' 32
+    $yes = New-Btn 'Apply again' 128 'primary' 'Set the values of the ticked settings the way Headroom sets them (a restore point is made first).' 32
     $no.DialogResult = [System.Windows.Forms.DialogResult]::No
     $yes.DialogResult = [System.Windows.Forms.DialogResult]::Yes
     Ui-ReapplyPlaceButtons $yes $no $w
@@ -14654,8 +14671,8 @@ function Ui-BuildReapplyWindow {
 function Ui-ReapplyPlaceButtons {
     param($yes, $no, [int]$w)
     if (-not $yes -or -not $no -or $w -le 0) { return }
-    $no.Location = New-Object System.Drawing.Point(($w - (Px 24) - [int]$no.Width), (Px 14))
-    $yes.Location = New-Object System.Drawing.Point(([int]$no.Left - (Px 10) - [int]$yes.Width), (Px 14))
+    $no.Location = New-Object System.Drawing.Point(($w - (Px 24) - [int]$no.Width), (Px 16))
+    $yes.Location = New-Object System.Drawing.Point(([int]$no.Left - (Px 10) - [int]$yes.Width), (Px 16))
 }
 
 # Asks with that window. Returns the ids of the settings to apply again: the ticked ones after Apply, none after Leave as is. If the
@@ -15290,7 +15307,7 @@ function Ui-MakeAppIcon {
         return $icon
     } catch { return $null }
 }
-# The little line icons of the side menu. Each is a list of drawing steps on a 24 x 24 grid:
+# The little line icons of the rail, the pages, the rows and the tags. Each is a list of drawing steps on a 24 x 24 grid:
 #   p = a line through points (x1,y1, x2,y2, ...)   c = the same, closed   r = rounded square (x,y,w,h,radius)   o = oval outline (x,y,w,h)
 #   d = a dot (centre x, centre y, radius)   a = an arc (centre x, centre y, radius, start angle, sweep in degrees)
 #   k = short rays around a centre (centre x, centre y, inner radius, outer radius, how many, first angle)
@@ -15670,7 +15687,7 @@ function Test-CtlShown {
 
 # =============================================================================
 # THE WINDOW, part 4: building the form and showing it.
-# The form has two parts side by side: the side menu (docked left) and the main area (fills the rest). The main area holds
+# The form has two parts side by side: the rail (docked left) and the main area (fills the rest). The main area holds
 # the header (title, search, filter buttons), the list of cards, the log and the footer (status and buttons). The description of a
 # setting and its registry values are two small windows of their own (build 126), opened from its card.
 # Docking rule used below: the control added FIRST fills what is left; each docked control added later is laid out before it.
@@ -15749,6 +15766,7 @@ function Ui-PlaceBars {
     foreach ($k in 'apply', 'stop', 'discard', 'restart', 'dry') {
         $b = $ui[$k]
         if (-not $b) { continue }
+        if ($k -eq 'dry') { $x -= (Px 8) }        # (build 128) a little more room before "Preview only": it is a switch, not a button
         $x -= $b.Width
         $b.Left = $x
         $x -= (Px 8)
@@ -16080,7 +16098,8 @@ function Ui-ShowQuickMenu {
     if ($text -or (Test-InfoPage $cat) -or (Test-GroupPage $cat)) { return }
     $items = @()
     if (Test-ApplyAllPage $cat $text) {
-        $items += , @{ Text = 'Apply all'; Sub = 'Apply every setting on this page now (asks first)'; Icon = 'bolt'; Act = { Ui-DoApplyAll } }
+        # (the page is looked at again when the item runs: never on Home, a group page or a search)
+        $items += , @{ Text = 'Apply all'; Sub = 'Apply every setting on this page now (asks first)'; Icon = 'bolt'; Act = { if ($null -ne (Get-TickPage)) { Ui-DoApplyAll } } }
     }
     $items += , @{ Text = 'Tweak all'; Sub = 'Line up every setting at the position Headroom sets'; Icon = 'star'; Act = { $tp = Get-TickPage; if ($null -ne $tp) { Ui-GroupTick ([string]$tp) $true } } }
     $items += , @{ Text = 'Reset all'; Sub = 'Line up every setting at its Windows default'; Icon = 'restart'; Act = { $tp = Get-TickPage; if ($null -ne $tp) { Ui-GroupTick ([string]$tp) $false } } }
@@ -16128,15 +16147,15 @@ function New-SideWindow {
     $strip.BackColor = $Th.Accent
     $body = New-Pnl 'Fill' 0 $Th.Bg
     $body.Padding = New-Object System.Windows.Forms.Padding((Px 16), (Px 14), (Px 16), (Px 4))
-    $card = Ui-NewCard $Th.Card $Th.Card $M.Radius
+    $card = Ui-NewCard $Th.Card $Th.CardEdge $M.Radius            # (build 128) a card with a hairline round it, like the rows of the list
     $card.Dock = [System.Windows.Forms.DockStyle]::Fill
     $card.Padding = New-Object System.Windows.Forms.Padding((Px 22), (Px 18), (Px 12), (Px 16))
     $text = New-Rich $Th.Card $Th.Text 'body'
     $card.Controls.Add($text)
     $body.Controls.Add($card)
     $bar = New-Pnl 'Bottom' (Px 60) $Th.Bg
-    $close = New-Btn 'Close' 96 'secondary' 'Close this window.' 34
-    $close.Top = (Px 13)
+    $close = New-Btn 'Close' 96 'secondary' 'Close this window.' 32
+    $close.Top = (Px 14)
     $bar.Controls.Add($close)
     $bar.Add_Resize({ param($s, $e) try { foreach ($c in @($s.Controls)) { if ([string]$c.Text -eq 'Close') { $c.Left = [int]$s.Width - (Px 16) - [int]$c.Width } } } catch { } })
     $close.Add_Click({ param($s, $e) try { $s.FindForm().Hide() } catch { } })
@@ -16156,8 +16175,8 @@ function New-SideWindow {
 function Ui-BuildDescWindow {
     param($owner)
     $sw = New-SideWindow $owner 'Description' (Px 600) (Px 680)
-    $forceBtn = New-Btn 'Put this one fully back (undo)' 220 'secondary' 'Turn this setting fully off and put the Windows default back.' 34
-    $forceBtn.Top = (Px 13)
+    $forceBtn = New-Btn 'Put this one fully back (undo)' 220 'secondary' 'Turn this setting fully off and put the Windows default back.' 32
+    $forceBtn.Top = (Px 14)
     $forceBtn.Left = (Px 16)
     $forceBtn.Visible = $false
     $forceBtn.Add_Click({ try { Ui-ForceUndo } catch { Ui-Fail $_ } })
@@ -16212,7 +16231,7 @@ function Ui-Build {
     $w = [Math]::Min((Px 1480), ([int]$wa.Width - (Px 40)))
     $h = [Math]::Min((Px 900), ([int]$wa.Height - (Px 40)))
     $minW = [Math]::Min((Px 1060), $w)
-    $minH = [Math]::Min((Px 720), $h)       # (the side menu scrolls when its pages do not fit; 720 leaves a good part of it, and the block under it, in view)
+    $minH = [Math]::Min((Px 720), $h)       # (the rail scrolls when its pages do not fit; 720 leaves a good part of it, and the block under it, in view)
     $form.ClientSize = New-Object System.Drawing.Size($w, $h)
     $form.MinimumSize = New-Object System.Drawing.Size($minW, $minH)
     $script:UI.form = $form
@@ -16397,12 +16416,17 @@ function Ui-Build {
     $status.AutoEllipsis = $true
     $status.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft       # room for two lines: a long summary wraps instead of being cut off
     $status.Size = New-Object System.Drawing.Size(($mw - 2 * $M.Gutter), (Px 34))
-    $btnLog = New-Btn 'Hide log' 86 'ghost' 'Show or hide the log below the list.' 36
-    $btnOpenLog = New-Btn 'Open log' 92 'ghost' 'Open the log file in Notepad.' 36
-    $btnRestart = New-Btn 'Restart PC...' 124 'secondary' 'Restart Windows (asks first).' 36
-    $btnDiscard = New-Btn 'Clear changes' 120 'secondary' 'Forget the changes you have lined up (the switches go back to how the PC is now).' 36
-    $btnStop = New-Btn 'Stop' 72 'secondary' 'Stop after the step that is running, then check the PC again.' 36
-    $btnApply = New-Btn 'Apply changes' 176 'primary' 'Make the changes you lined up. A restore point is created first.' 36
+    # (build 128) every footer button is 32 tall like the header's; the three ordinary ones share one width, the blue one is wider
+    $btnLog = New-Btn 'Hide log' 86 'ghost' 'Show or hide the log below the list.' 32
+    $btnOpenLog = New-Btn 'Open log' 92 'ghost' 'Open the log file in Notepad.' 32
+    $btnRestart = New-Btn 'Restart PC...' 124 'secondary' 'Restart Windows (asks first).' 32
+    $btnDiscard = New-Btn 'Clear changes' 124 'secondary' 'Forget the changes you have lined up (the switches go back to how the PC is now).' 32
+    $btnStop = New-Btn 'Stop' 124 'secondary' 'Stop after the step that is running, then check the PC again.' 32
+    $btnApply = New-Btn 'Apply changes' 164 'primary' 'Make the changes you lined up. A restore point is created first.' 32
+    # the log buttons are as wide as their words and the same room at both ends, so their words start where the status line does
+    $lgw = [Math]::Max((Ui-TextWidth 'Show log' (Ui-Font 'btn')), (Ui-TextWidth 'Hide log' (Ui-Font 'btn'))) + 2 * (Px 12)
+    $btnLog.Width = $lgw
+    $btnOpenLog.Width = (Ui-TextWidth 'Open log' (Ui-Font 'btn')) + 2 * (Px 12)
     $btnApply.Enabled = $false
     Ui-StyleBtn $btnApply
     $btnStop.Enabled = $false
@@ -16416,7 +16440,7 @@ function Ui-Build {
     $dry.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
     $dry.Font = (Ui-Font 'btn')
     $dry.Cursor = [System.Windows.Forms.Cursors]::Hand
-    $dry.Size = New-Object System.Drawing.Size((Px 150), (Px 36))
+    $dry.Size = New-Object System.Drawing.Size(((Ui-TextWidth 'Preview only' (Ui-Font 'btn')) + (Px 4) + (Px 16) + $M.TogW + (Px 4)), $M.CtlH)
     $dry.FlatAppearance.BorderSize = 0
     $dry.FlatAppearance.CheckedBackColor = $Th.BtnFill
     $dry.FlatAppearance.MouseOverBackColor = $Th.BtnFill
@@ -16426,9 +16450,9 @@ function Ui-Build {
     Ui-WireBtn $dry 'switch'
     $script:UI.tip.SetToolTip($dry, 'When on, the Apply button only lists what would happen and changes nothing.')
     $script:UI.dry = $dry
-    $rowTop = Px 44
+    $rowTop = Px 46          # (the middle of the row is where it was with 36 tall buttons)
     foreach ($fb in $btnLog, $btnOpenLog, $dry, $btnRestart, $btnDiscard, $btnStop, $btnApply) { $fb.Top = $rowTop }
-    $btnLog.Left = $M.Gutter - (Px 8)
+    $btnLog.Left = $M.Gutter - (Px 12)
     $btnOpenLog.Left = $btnLog.Left + $btnLog.Width + (Px 4)
     foreach ($fc in $barTrack, $status, $btnLog, $btnOpenLog, $dry, $btnRestart, $btnDiscard, $btnStop, $btnApply) { $footer.Controls.Add($fc) }
     $script:UI.footer = $footer
@@ -17656,13 +17680,13 @@ function Info-Prepare {
     $e.IdY = $M.CardTop
     $e.TitleY = $M.CardTop + $M.IdH + (Px 2)
     $e.TagY = [int]$e.TitleY + $M.TitleH + (Px 8)
-    # the tags, left to right, as many as fit
+    # the tags, left to right, as many as fit (build 128: pills like the tags of a setting row, Get-PillW; the maker's in its colour)
     $e.HeadTags = @()
     $px = 0
     foreach ($tg0 in @(Info-HeadTags $e)) {
-        $f = Ui-Font 'tag'
-        if ($tg0.Brand) { $f = Ui-Font 'btn' }
-        $pw = (Ui-TextWidth ([string]$tg0.T) $f) + (Px 20)
+        $f = Ui-Font 'pill'
+        if ($tg0.Brand) { $f = Ui-Font 'smallb' }
+        $pw = Get-PillW ([string]$tg0.T) $f $false
         if (($px + $pw) -gt $iw) { break }
         $tg0.X = $px
         $tg0.W = $pw
@@ -17880,28 +17904,27 @@ function Ui-PaintInfo {
     $right = $ix + $iw
     $topY = $y + [int]$e.IdY
     if ($e.Chip) {
+        # (build 128) a pill like the status chip of a setting row
         $font = Ui-Font 'smallb'
-        $chipW = (Ui-Measure $g ([string]$e.Chip) $font) + (Px 22)
+        $chipW = Get-PillW ([string]$e.Chip) $font $false
         $cx = $right - $chipW
-        $cy = $topY + [int](($M.IdH - (Px 22)) / 2)
+        $cy = $topY + [int](($M.IdH - $M.BadgeH) / 2)
         $key = [string]$e.ChipKey
-        Ui-FillRound $g $Th[(Ui-SoftKey $key)] $cx $cy $chipW (Px 22) (Px 6)
-        Ui-Text $g ([string]$e.Chip) $font $Th[$key] $cx $cy $chipW (Px 22) $TF.C
+        Ui-PaintPill $g $cx $cy $chipW $M.BadgeH ([string]$e.Chip) $Th[(Ui-SoftKey $key)] $null $Th[$key] '' $font
         $right = $cx - (Px 10)
     }
     Ui-Text $g (Info-HeadLabel $e) (Ui-Font 'cardId') $Th.Dim $ix $topY ([Math]::Max(0, $right - $ix)) $M.IdH $TF.L
     Ui-Text $g (Info-HeadName $e) (Ui-Font 'cardTitle') $Th.Text $ix ($y + [int]$e.TitleY) $iw $M.TitleH $TF.L
+    # the tags: pills as tall as a setting row's (BadgeH), in the middle of their line (TagH)
     foreach ($p in @($e.HeadTags)) {
         $tx = $ix + [int]$p.X
-        $ty = $y + [int]$e.TagY
+        $ty = $y + [int]$e.TagY + [int](($M.TagH - $M.BadgeH) / 2)
         if ($p.Brand) {
             $bc = $Th[[string]$p.C]
             if (-not $bc) { $bc = $Th.Tile }
-            Ui-FillRound $g $bc $tx $ty ([int]$p.W) $M.TagH (Px 6)
-            Ui-Text $g ([string]$p.T) (Ui-Font 'btn') $Th.BrandText $tx $ty ([int]$p.W) $M.TagH $TF.C
+            Ui-PaintPill $g $tx $ty ([int]$p.W) $M.BadgeH ([string]$p.T) $bc $null $Th.BrandText '' (Ui-Font 'smallb')
         } else {
-            Ui-FillRound $g $Th.Tag $tx $ty ([int]$p.W) $M.TagH (Px 6)
-            Ui-Text $g ([string]$p.T) (Ui-Font 'tag') $Th.TagText $tx $ty ([int]$p.W) $M.TagH $TF.C
+            Ui-PaintPill $g $tx $ty ([int]$p.W) $M.BadgeH ([string]$p.T) $Th.Tag $Th.TagEdge $Th.TagText '' (Ui-Font 'pill')
         }
     }
     # --- the meter: its label at the left, the percentage big at the right, the bar under them
@@ -18569,7 +18592,7 @@ function Ui-StartHwinfo {
 #   Page 2 ("hwinfo"): Start HWiNFO (the 64-bit program) with its sensor sharing switched on, or Skip. Whatever happens is said right
 #                      there, and Continue opens the app.
 # The first check of the PC keeps running underneath, so the app is ready when the screen goes away.
-# It is one plain control that paints itself (like the side menu) with three buttons on it; the move from page 1 to page 2 is a short
+# It is one plain control that paints itself (like the rail) with three buttons on it; the move from page 1 to page 2 is a short
 # slide and fade (a quick timer that only runs during the move).
 # =============================================================================
 # Page = begin | hwinfo.   Sub (page 2) = idle | working | notfound | needclose | ok | shared | warn | error.   Kind = '' | good | warn | bad
@@ -19960,9 +19983,9 @@ function Ui-BuildPresetWindow {
         $y += 52
     }
     $lbar = New-Pnl 'Bottom' (Px 64) $Th.Side
-    $close = New-Btn 'Close' 100 'secondary' 'Close this window. Nothing is changed.' 36
+    $close = New-Btn 'Close' 100 'secondary' 'Close this window. Nothing is changed.' 32
     $close.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
-    $close.Location = New-Object System.Drawing.Point((Px 18), (Px 14))
+    $close.Location = New-Object System.Drawing.Point((Px 18), (Px 16))
     $lbar.Controls.Add($close)
     $left.Controls.Add($lbar)
 
@@ -19985,10 +20008,10 @@ function Ui-BuildPresetWindow {
     )
     $script:PresetActW = @{}
     foreach ($d in $actDefs) {
-        $b = New-Btn ([string]$d[1]) ([int]$d[2]) ([string]$d[3]) ([string]$d[4]) 36
+        $b = New-Btn ([string]$d[1]) ([int]$d[2]) ([string]$d[3]) ([string]$d[4]) 32
         $b.Name = [string]$d[0]
         $script:PresetActW[[string]$d[0]] = [int]$b.Width
-        $b.Top = (Px 14)
+        $b.Top = (Px 16)
         $b.Visible = $false
         $b.Add_Click({ param($s, $e) try { Ui-PresetWinAct ([string]$s.Name) } catch { Ui-Fail $_ } })
         $bar.Controls.Add($b)
@@ -20167,10 +20190,18 @@ function Ui-PaintPlanCmp {
     }
     $plans = @($pc.Plans)
     $top = $geo.Top
-    Ui-FillRound $g $Th.Card $x0 $top $geo.TableW $geo.TableH $script:M.Radius
-    # the column of the active plan is tinted from top to bottom
+    $rad = [int]$script:M.Radius
+    Ui-FillRound $g $Th.Card $x0 $top $geo.TableW $geo.TableH $rad
+    # the column of the active plan is tinted from top to bottom (the last column keeps the table's round corners at its right)
     for ($i = 0; $i -lt $plans.Count; $i++) {
-        if ($plans[$i].Active) { Ui-Fill $g $Th.TintApply ($x0 + $geo.SetW + $i * $geo.ColW) ($top + (Px 1)) $geo.ColW ($geo.TableH - (Px 2)) }
+        if (-not $plans[$i].Active) { continue }
+        $tx = $x0 + $geo.SetW + $i * $geo.ColW
+        if ($i -eq ($plans.Count - 1) -and ($tx + $geo.ColW) -ge ($x0 + $geo.TableW)) {
+            Ui-FillRound $g $Th.TintApply $tx $top $geo.ColW $geo.TableH $rad
+            Ui-Fill $g $Th.TintApply $tx ($top + (Px 1)) ([Math]::Max(0, $geo.ColW - $rad)) ($geo.TableH - (Px 2))
+        } else {
+            Ui-Fill $g $Th.TintApply $tx ($top + (Px 1)) $geo.ColW ($geo.TableH - (Px 2))
+        }
     }
     # the head: the name, who made it, where the values come from, and "Active plan"
     Ui-Text $g 'SETTING' (Ui-Font 'cap') $Th.Mute ($x0 + (Px 16)) ($top + $geo.HeadH - (Px 30)) ($geo.SetW - (Px 24)) (Px 20) $TF.L
@@ -20263,9 +20294,9 @@ function Ui-BuildPlanCmpWindow {
     $f.ClientSize = New-Object System.Drawing.Size($w, $h)
     $f.MinimumSize = New-Object System.Drawing.Size([Math]::Min((Px 640), $w), [Math]::Min((Px 420), $h))
     $bar = New-Pnl 'Bottom' (Px 64) $Th.Bg
-    $close = New-Btn 'Close' 100 'secondary' 'Close this window. Nothing was changed.' 36
+    $close = New-Btn 'Close' 100 'secondary' 'Close this window. Nothing was changed.' 32
     $close.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
-    $close.Location = New-Object System.Drawing.Point((Px 24), (Px 14))
+    $close.Location = New-Object System.Drawing.Point((Px 24), (Px 16))
     $status = New-Object System.Windows.Forms.Label
     $status.AutoSize = $false
     $status.Font = (Ui-Font 'small')
