@@ -1706,6 +1706,18 @@ function Add-Tweak {
     # (build 128) values that only "Deeper removal" writes (pLock): the card shows that checkbox
     $t.HasDeep = (@(@($t.Parts) | Where-Object { $_.Lock }).Count -gt 0)
     if ($t.HasDeep -and ($Once -or $Plan -or $OneWay -or $Choices.Count -gt 0)) { throw "setting ${Id}: Deeper removal (pLock) is for a plain on/off switch that can be put back" }
+    # (build 128 audit) the grey words next to the checkbox, from the kinds of its parts: registry values (a Group Policy and related
+    # values), a scheduled task, firewall rules
+    $t.DeepWhat = ''
+    if ($t.HasDeep) {
+        $lk = @(@($t.Parts) | Where-Object { $_.Lock } | ForEach-Object { [string]$_.T } | Select-Object -Unique)
+        $lReg = @($lk | Where-Object { $_ -eq 'reg' -or $_ -eq 'regdyn' }).Count -gt 0
+        $lOther = @($lk | Where-Object { $_ -ne 'reg' -and $_ -ne 'regdyn' })
+        if ($lOther.Count -eq 0) { $t.DeepWhat = 'adds its Group Policy and related values' }
+        elseif (-not $lReg -and $lOther.Count -eq 1 -and $lOther[0] -eq 'task') { $t.DeepWhat = 'also turns off its scheduled task' }
+        elseif ($lReg -and $lOther.Count -eq 1 -and $lOther[0] -eq 'fw') { $t.DeepWhat = 'adds its Group Policy and turns off its firewall rules' }
+        else { $t.DeepWhat = 'also does what the Settings switch leaves alone' }
+    }
     if ($At -ge 0 -and $At -le $script:Catalog.Count) { $script:Catalog.Insert($At, $t) } else { [void]$script:Catalog.Add($t) }
     $script:ById[$Id] = $t
 }
@@ -2299,7 +2311,9 @@ function Invoke-TweakApply {
             # (build 128) a value only Deeper removal writes: only when it is ticked; unticked, it is put back the way Windows has it
             if ($p.Lock -and -not $p.Old -and -not $deepAsSwitch) {
                 if ($Deep -eq 'on') { Apply-Part $p $snap; $deepN++ }
-                elseif ($Deep -eq 'off') { Revert-Part $p $snap; $deepN++ }
+                # (build 128 audit) the way Windows has it (-ToDefault), not what Settings writes when its switch is turned back on: the
+                # switch stays off here, so a pBack part (Remote Desktop's firewall rules) must not be switched on
+                elseif ($Deep -eq 'off') { Revert-Part $p $snap $true; $deepN++ }
                 continue
             }
             # (build 128) a value for an app that is not on this PC (pIf) is not written; the log names the app once
@@ -2318,8 +2332,8 @@ function Invoke-TweakApply {
         }
         foreach ($a in @($noApp.Keys)) { Say ("  {0} is not on this PC: its {1} value{2} left out" -f $a, $noApp[$a], $(if ($noApp[$a] -gt 1) { 's are' } else { ' is' })) 'DarkGray' }
         if ($kept.Count) { Say ('  left on this PC (removing them was not chosen for this run): ' + ($kept -join '; ')) 'DarkGray' }
-        if ($deepN -gt 0 -and $Deep -eq 'on') { Say ('  Deeper removal: {0} more value{1} written (its Group Policy and the values Windows Settings does not write)' -f $deepN, $(if ($deepN -gt 1) { 's' } else { '' })) 'DarkGray' }
-        if ($deepN -gt 0 -and $Deep -eq 'off') { Say ('  Deeper removal taken out: {0} value{1} put back the way Windows has {2}' -f $deepN, $(if ($deepN -gt 1) { 's' } else { '' }), $(if ($deepN -gt 1) { 'them' } else { 'it' })) 'DarkGray' }
+        if ($deepN -gt 0 -and $Deep -eq 'on') { Say ('  Deeper removal: {0} more change{1} made (what the Windows Settings switch does not change by itself)' -f $deepN, $(if ($deepN -gt 1) { 's' } else { '' })) 'DarkGray' }
+        if ($deepN -gt 0 -and $Deep -eq 'off') { Say ('  Deeper removal taken out: {0} change{1} put back the way Windows has {2}' -f $deepN, $(if ($deepN -gt 1) { 's' } else { '' }), $(if ($deepN -gt 1) { 'them' } else { 'it' })) 'DarkGray' }
     }
     $store[$t.Id] = $snap
     Save-Store $store
@@ -6084,19 +6098,22 @@ Add-Tweak -Id 'deliveryopt' -Cat $cCloud -Inv -Def 'On' -Name 'Windows Update pe
 # default), 0 off (ElevenForum and Winaero tutorials). Microsoft is taking Offline maps out of Windows 11 (Insider Beta build 26320.10003
 # removes the Settings page), where the value is simply not read. The Group Policy (AutoDownloadAndUpdateMapData) is not set here.
 Add-Tweak -Id 'task-maps' -Cat $cCloud -Inv -Def 'On' -Name 'Automatic offline map updates' `
-    -Desc 'On: Windows updates downloaded offline maps by itself (the Windows default). Off: the switch "Update automatically when plugged in and on Wi-Fi" in Settings > Apps > Offline maps (under Map updates) is off, the same as switching it off there, and the Maps update scheduled task that downloads the updates is disabled. It only matters if you use downloaded maps: the Windows Maps app no longer works (Microsoft retired it in 2025), and newer Windows 11 builds are removing Offline maps from Settings, so on many PCs nothing uses them any more. If this PC does not have the task, only the switch is set. Switching it back on turns the switch on and enables the task again.' `
+    -Desc 'On: Windows updates downloaded offline maps by itself (the Windows default). Off: the switch "Update automatically when plugged in and on Wi-Fi" in Settings > Apps > Offline maps (under Map updates) is off, the same as switching it off there. It only matters if you use downloaded maps: the Windows Maps app no longer works (Microsoft retired it in 2025), and newer Windows 11 builds are removing Offline maps from Settings, so on many PCs nothing uses them any more. With Deeper removal ticked, off also disables the Maps update scheduled task that downloads the updates (where this PC has it). Switching it back on, and Reset all, turn the switch on and enable the task again.' `
     -Parts @(
         pReg 'HKLM:\SYSTEM\Maps' 'AutoUpdateEnabled' 0 1
-        pTask '\Microsoft\Windows\Maps\MapsUpdateTask'
+        # (build 128 audit: the Settings switch only writes AutoUpdateEnabled; the task is an extra, so it is Deeper removal)
+        pLock (pTask '\Microsoft\Windows\Maps\MapsUpdateTask')
     )
 
 # -------------------------------------------------------------- Remote --------
 Add-Tweak -Id 'rdp' -Cat $cRemote -Inv -Def 'Off' -Name 'Remote Desktop' `
-    -Desc 'On: Remote Desktop is on, the same as turning on the switch in Settings > System > Remote Desktop: other PCs can connect to this one with Remote Desktop (with your account and password), and its firewall rules are on. Off: that switch is off and the firewall rules are switched off, so nobody can connect to this PC with Remote Desktop. Windows ships Remote Desktop off; Reset all puts that back (the switch off, the firewall rules as Windows ships them) and never turns Remote Desktop on. The Remote Desktop services are a separate setting on the Services page: while they are disabled, nobody can connect even with this switch on. With Deeper removal ticked, off also sets the "Allow users to connect remotely by using Remote Desktop Services" Group Policy to off (fDenyTSConnections = 1), so nobody can connect whatever the switch in Settings says, and Settings shows the switch as managed by your organization. Switching it back on, and Reset all, remove it again.' `
+    -Desc 'On: Remote Desktop is on, the same as turning on the switch in Settings > System > Remote Desktop: other PCs can connect to this one with Remote Desktop (with your account and password), and its firewall rules are on. Off: that switch is off, the same as turning it off in Settings, so nobody can connect to this PC with Remote Desktop. Windows ships Remote Desktop off; Reset all puts the switch back off and never turns Remote Desktop on. The Remote Desktop services are a separate setting on the Services page: while they are disabled, nobody can connect even with this switch on. With Deeper removal ticked, off also switches off the Remote Desktop firewall rules (Settings leaves them as they are) and sets the "Allow users to connect remotely by using Remote Desktop Services" Group Policy to off (fDenyTSConnections = 1), so nobody can connect whatever the switch in Settings says, and Settings shows the switch as managed by your organization. Switching it back on turns the switch and its firewall rules on, as Settings does, and removes the policy; Reset all removes the policy too.' `
     -Parts @(
         # the "Remote Desktop" switch in Settings > System > Remote Desktop (Windows ships it off: 1, and no value is off too)
         pBack 0 (pReg 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' 'fDenyTSConnections' 1 1) -NoneApplied
-        pBack 'Enabled' (pFw 'Remote Desktop')
+        # (build 128 audit: turning Remote Desktop off in Settings only writes fDenyTSConnections and leaves the firewall rules alone, so
+        # switching them off is Deeper removal. Turning it on in Settings switches them on, so switching the card back still does (pBack).)
+        pLock (pBack 'Enabled' (pFw 'Remote Desktop'))
         # (build 126: was the "reg-rdp" box, "Disable in registry")
         pLock (pReg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' 'fDenyTSConnections' 1)
     )
@@ -10149,8 +10166,8 @@ function Get-DetailParts {
     }
     elseif ($a -eq 'Apply' -and (Test-DeepOnly $row)) {
         # (build 128) only the Deeper removal checkbox changed
-        $wt = 'Waiting: Deeper removal will be added (the values that go with the switch that Windows Settings does not write) when you press the button'
-        if ([string]$row.DeepPick -eq 'off') { $wt = 'Waiting: Deeper removal will be taken out (those values go back the way Windows has them) when you press the button' }
+        $wt = 'Waiting: Deeper removal will be added (what goes with the switch that Windows Settings does not change) when you press the button'
+        if ([string]$row.DeepPick -eq 'off') { $wt = 'Waiting: Deeper removal will be taken out (those go back the way Windows has them) when you press the button' }
         [void]$p.Add(@{ S = 'wait'; C = ''; T = $wt + $nl })
     }
     elseif ($a) {
@@ -10203,7 +10220,7 @@ function Get-DetailParts {
     # build 126: a card that also has registry values its Windows Settings switch does not write (they were the "Disable in registry"
     # boxes); build 128: they are written only with "Deeper removal" ticked on the card
     if ($t.HasDeep) {
-        $dw = 'Deeper removal (the checkbox on the card): the switch alone writes only what Windows Settings writes. Ticked, it also writes the values that go with the switch that Settings does not write: its Group Policy (Settings then shows the switch as managed by your organization) and related values. Unticked, those values go back the way Windows has them. Switching the card back, and Reset all, take them out too. Apply all, Tweak all and the presets never tick it.'
+        $dw = 'Deeper removal (the checkbox on the card): the switch alone writes only what Windows Settings writes. Ticked, it also changes what goes with the switch that Settings does not change: its Group Policy (Settings then shows the switch as managed by your organization) and related values, and on two cards firewall rules or a scheduled task (the description says which). Unticked, those go back the way Windows has them. Switching the card back, and Reset all, take them out too. Apply all, Tweak all and the presets never tick it.'
         $ds = [string]$row.Deep
         if ($ds -eq 'all') { $dw += ' All of them are set on this PC now.' }
         elseif ($ds -eq 'some') { $dw += ' Some of them are set on this PC now (the checkbox shows a dash; they are left as they are until you tick or untick it).' }
@@ -10314,8 +10331,8 @@ function Get-ConfirmText {
     if ($run.Count) { $s += ('RUN once ({0}); files they delete are gone for good, they do not go to the Recycle Bin:' -f $run.Count) + $nl + (Format-NameList $run) + $nl }
     if ($runOther.Count) { $s += ('RUN once ({0}):' -f $runOther.Count) + $nl + (Format-NameList $runOther) + $nl }
     if ($off.Count) { $s += ('Turn OFF ({0}):' -f $off.Count) + $nl + (Format-NameList $off) + $nl }
-    if ($deepAdd.Count) { $s += ('Deeper removal ADDED ({0}): the values that go with the switch that Windows Settings does not write, such as its Group Policy:' -f $deepAdd.Count) + $nl + (Format-NameList $deepAdd) + $nl }
-    if ($deepOut.Count) { $s += ('Deeper removal TAKEN OUT ({0}): those values go back the way Windows has them:' -f $deepOut.Count) + $nl + (Format-NameList $deepOut) + $nl }
+    if ($deepAdd.Count) { $s += ('Deeper removal ADDED ({0}): what goes with the switch that Windows Settings does not change, such as its Group Policy:' -f $deepAdd.Count) + $nl + (Format-NameList $deepAdd) + $nl }
+    if ($deepOut.Count) { $s += ('Deeper removal TAKEN OUT ({0}): those go back the way Windows has them:' -f $deepOut.Count) + $nl + (Format-NameList $deepOut) + $nl }
     if ($pInst.Count) { $s += ('INSTALL ({0}); the active plan stays the same:' -f $pInst.Count) + $nl + (Format-NameList $pInst) + $nl }
     if ($pDel.Count) { $s += ('DELETE ({0}); if one is the active plan, another plan is made active first:' -f $pDel.Count) + $nl + (Format-NameList $pDel) + $nl }
     if ($one.Count) { $s += ('These cannot be switched back on from here ({0}):' -f $one.Count) + $nl + (Format-NameList $one 20) + $nl }
@@ -12413,7 +12430,7 @@ function Ui-FillEntry {
     if ($e.HasDeep) {
         $e.DeepShown = (Get-DeepShown $row)
         $e.DeepEnabled = (-not (Test-CanDeep $row))
-        $e.DeepHint = 'adds its Group Policy and related values'
+        $e.DeepHint = [string]$row.T.DeepWhat
         if ([string]$row.Deep -eq 'some' -and -not [string]$row.DeepPick) { $e.DeepHint = 'some of these values are set now' }
         elseif (-not [string]$row.Deep -and @('On', 'Off', 'Partial') -contains $st) { $e.DeepHint = 'on this PC these values are its switch' }
     }
