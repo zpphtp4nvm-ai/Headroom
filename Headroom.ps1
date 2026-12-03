@@ -10060,7 +10060,7 @@ function Get-CardTags {
 # what pressing that button next to the current choice would show.
 function Get-ModeCounts {
     param([string]$cat = '', [string]$text = '', [string]$mode = 'All settings', [string]$risk = 'Any risk')
-    $c = @{ 'All settings' = 0; 'Applied' = 0; 'Not applied' = 0; 'Waiting to change' = 0; 'Recommended' = 0; 'Personal' = 0; Checking = 0
+    $c = @{ 'All settings' = 0; 'Applied' = 0; 'Not applied' = 0; 'Waiting to change' = 0; Checking = 0
             'Any risk' = 0; 'Low risk' = 0; 'Medium risk' = 0; 'Risky' = 0 }
     foreach ($id in @($script:Rows.Keys)) {
         $row = $script:Rows[$id]
@@ -10079,8 +10079,6 @@ function Get-ModeCounts {
         if ($row.State -eq 'On') { $c['Applied']++ }
         elseif (($row.State -eq 'Off' -and -not (Test-NothingToApply $row)) -or $row.State -eq 'Partial' -or $row.State -eq 'Unknown') { $c['Not applied']++ }
         if (Get-Action $row) { $c['Waiting to change']++ }
-        if ($row.T.Preset) { $c['Recommended']++ }
-        if ($script:Personal.Picks.ContainsKey([string]$row.T.Id)) { $c['Personal']++ }
     }
     return $c
 }
@@ -10239,7 +10237,7 @@ function Get-DetailText {
     return $s
 }
 
-# $mode: 'All settings' | 'Applied' | 'Not applied' | 'Waiting to change' | 'Recommended' | 'Personal'
+# $mode: 'All settings' | 'Applied' | 'Not applied' | 'Waiting to change'   (build 128: no Recommended and Custom tabs any more)
 # $risk: 'Any risk' | 'Low risk' | 'Medium risk' | 'Risky'   (both must let the row through)
 function Test-RowVisible {
     param($row, [string]$text, [string]$mode, [string]$risk = 'Any risk')
@@ -10255,8 +10253,6 @@ function Test-RowVisible {
         'Applied'              { return ($row.State -eq 'On') }
         'Not applied'          { return (($row.State -eq 'Off' -and -not (Test-NothingToApply $row)) -or $row.State -eq 'Partial' -or $row.State -eq 'Unknown') }
         'Waiting to change'    { return [bool](Get-Action $row) }
-        'Recommended'          { return [bool]$row.T.Preset }
-        'Personal'             { return [bool]$script:Personal.Picks.ContainsKey([string]$row.T.Id) }
     }
     return $true
 }
@@ -11414,7 +11410,7 @@ $script:ProgA = 0
 $script:WaitText = ''          # what the check is still waiting for Windows to answer (shown in the status line)
 $script:ProgB = 1
 $script:BarShown = 0
-$script:Mode = 'All settings'     # which state filter button is on (All / Applied / Not applied / Waiting / Recommended / Personal)
+$script:Mode = 'All settings'     # which state filter button is on (All / Applied / Not applied / Waiting)
 $script:Risk = 'Any risk'         # which risk filter button is on (Any risk / Low risk / Medium risk / Risky); it combines with the state filter
 $script:RiskNames = @('Any risk', 'Low risk', 'Medium risk', 'Risky')
 $script:BtnHot = $null            # the button under the mouse
@@ -12761,8 +12757,8 @@ function Ui-SoftKey {
 
 # The tags of a card, in order: @{ Kind; Text; Icon } (Kind: notrec | active | tag): Active plan, Not recommended, then the other tags
 # (not "Windows default ...": the details say it). (build 128, Tyler: "Yes take those off": no page tag (Privacy, Gaming, ...) and no
-# Recommended tag on a card. Get-CardTags still returns both and they are skipped here; the Recommended filter tab, the presets and the
-# details go by T.Preset, not by this tag.)
+# Recommended tag on a card. Get-CardTags still returns both and they are skipped here; the presets and the details go by T.Preset,
+# not by this tag.)
 function Ui-CardTags {
     param($e)
     $out = @()
@@ -15634,15 +15630,15 @@ function Ui-Build {
 
     # the filter tabs are plain text with the number next to it; the open one is a filled box.
     # Two rows: the state of the setting (top) and its risk (below); one tab is open in each row and they work together.
+    # (build 128, Tyler: "Remove recommended and custom filter at the top": the Recommended and Custom tabs are gone. The preset window
+    # still lists what Recommended changes and what the Custom Preset holds.)
     $chipClick = { param($s, $e) try { Ui-SetMode ([string]$s.Name) } catch { Ui-Fail $_ } }
     $chipRows = @(
         @(
             @('All settings', 'All', 70),
             @('Applied', 'Applied', 96),
             @('Not applied', 'Not applied', 118),
-            @('Waiting to change', 'Waiting', 98),
-            @('Recommended', 'Recommended', 124),
-            @('Personal', 'Custom', 92)
+            @('Waiting to change', 'Waiting', 98)
         ),
         @(
             @('Any risk', 'Any risk', 100),
@@ -19375,17 +19371,14 @@ function Ui-ShowPresets {
     $f = Ui-BuildPresetWindow
     if (-not $f) { return }
     $res = ''
-    $changed = $false
     try {
         $owner = $script:UI.form
         if ($owner) { [void]$f.ShowDialog($owner) } else { [void]$f.ShowDialog() }
-        if ($script:PW) { $res = [string]$script:PW.Result; $changed = [bool]$script:PW.Changed }
+        if ($script:PW) { $res = [string]$script:PW.Result }
     } finally {
         try { $f.Dispose() } catch { }
         $script:PW = $null
     }
-    # the Custom tab of the list shows the saved configuration: it may have changed in the window
-    if ($changed -and [string]$script:Mode -eq 'Personal') { Ui-OnFilterChanged }
     if ($res) { Ui-DoPreset $res }
 }
 
