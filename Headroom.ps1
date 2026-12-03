@@ -13002,17 +13002,20 @@ function Ui-SoftKey {
 # Tyler: "Make our tool look more like winhance" (build 128; build 126 had made the cards look like another debloat tool's). A setting is
 # a row across the band, like a Windows 11 settings card: at the left the icon of its page in its group's colour; then the title with
 # the status chip ("Will turn on", "Already off", ...) right after it; two lines of the description (cut with "..."; "View
-# Description" has all of it); a line of pills: the filled risk badge (white words) and the tags with small icons (Not recommended,
-# Needs restart, Recommended, ...; not its page: Tyler: "remove the tags that say privacy, gaming, etc."); the Deeper removal checkbox;
-# the option buttons of a setting with options. Nothing floats (Tyler: "Don't make it sloppy"): the id in small grey letters and the
-# switch sit at the right end of the title's line; a power plan's "Make active" and "Reinstall", "View Description" and "</>" (each
-# registry value as it is now and what Headroom changes it to) at the right end of the line of pills. Every pill and small button is
-# BadgeH (22) tall with the same room at its ends (Tyler: "fix the boxes so the words and boxes are neater").
+# Description" has all of it); a line with the filled risk badge (white words), the switch right after it, then the tags with small
+# icons (Not recommended, Needs restart, ...; not its page: Tyler: "remove the tags that say privacy, gaming, etc."; not Recommended:
+# Tyler: "Remove the recommended tags"); the Deeper removal checkbox; the option buttons of a setting with options. Nothing floats
+# (Tyler: "Don't make it sloppy"): the id in small grey letters sits at the right end of the title's line; a power plan's "Make
+# active" and "Reinstall", "View Description" and "</>" (each registry value as it is now and what Headroom changes it to) at the
+# right end of the switch's line. Every pill and small button is BadgeH (22) tall with the same room at its ends (Tyler: "fix the boxes
+# so the words and boxes are neater"). (Tyler, after build 128's first rows: "move the switch to a better place like next to the risk
+# tag", then "Put it to the right of the risk badge".)
 # Ui-RowGeom works out where each part goes (offsets from the row's top-left corner); the painter and the hit test both use it, so
 # they cannot disagree.
 
-# The tags of a card, in order: @{ Kind; Text; Icon } (Kind: notrec | active | rec | tag): Active plan, Not recommended, then the other
-# tags (not "Windows default ...": the details say it; not the card's page: build 128 took that tag out).
+# The tags of a card, in order: @{ Kind; Text; Icon } (Kind: notrec | active | tag): Active plan, Not recommended, then the other
+# tags (not "Windows default ...": the details say it; not the card's page and not "Recommended preset": build 128 took those out;
+# the Recommended filter and the preset window still say which settings Recommended changes).
 function Ui-CardTags {
     param($e)
     $out = @()
@@ -13024,6 +13027,7 @@ function Ui-CardTags {
     foreach ($tg in @($e.Tags)) {
         $s = [string]$tg
         if (-not $s -or $s.StartsWith('Windows default') -or $s -eq $own) { continue }
+        if ($s -eq 'Recommended preset') { continue }       # (build 128, Tyler: "Remove the recommended tags")
         $ic = ''
         switch ($s) {
             'Needs restart'      { $ic = 'restart' }
@@ -13032,18 +13036,15 @@ function Ui-CardTags {
             'Asks first'         { $ic = 'ask' }
             'Untested'           { $ic = 'Placebo Tweaks' }
             'May do nothing'     { $ic = 'Placebo Tweaks' }
-            'Recommended preset' { $ic = 'star'; $s = 'Recommended' }
         }
-        $kd = 'tag'
-        if ($ic -eq 'star') { $kd = 'rec' }                 # (build 128) green, like Winhance's Recommended badge
-        $out += , @{ Kind = $kd; Text = $s; Icon = $ic }
+        $out += , @{ Kind = 'tag'; Text = $s; Icon = $ic }
     }
     return $out
 }
 # (the tags of a card as plain words, the way the list had them before build 126: kept for the search and the tests)
 function Ui-RowTags {
     param($e)
-    return @(@(Ui-CardTags $e) | Where-Object { $_.Kind -eq 'tag' -or $_.Kind -eq 'rec' } | ForEach-Object { [string]$_.Text })
+    return @(@(Ui-CardTags $e) | Where-Object { $_.Kind -eq 'tag' } | ForEach-Object { [string]$_.Text })
 }
 
 # (build 128) The width of a whole description on one line, in the row's font; kept, since a description never changes while the window is open
@@ -13097,21 +13098,18 @@ function Ui-RowGeom {
     $pad = $M.RowPad
     $smallFont = Ui-Font 'smallb'
     $pillFont = Ui-Font 'pill'
-    # (build 128, Tyler: "Don't make it sloppy") Everything sits on a line of the text, nothing floats: the switch on the title's line,
-    # View Description and "</>" on the line of the pills, both at the row's right edge.
+    # (build 128, Tyler: "Don't make it sloppy") Everything sits on a line of the text, nothing floats: the id at the right end of the
+    # title's line; on the line under the description the risk badge, the switch right after it, then the tags, with View Description
+    # and "</>" at that line's right end.
     $right = $w - $pad
     $o.IconX = $pad
     $o.IconY = $M.RowTop
     $o.IconS = $M.RowIcon
     $o.TextX = $pad + $M.RowIcon + (Px 14)
-    # line 1: the title, the status chip right after it; the id in small grey letters and the switch at the right end
+    # line 1: the title, the status chip right after it; the id in small grey letters at the right end
     $o.TitleY = $M.RowTop
     $o.TitleH = $M.RowTitleH
-    $o.TogX = -1
-    $o.TogY = $o.TitleY + [int](($o.TitleH - $M.TogH) / 2)
-    $titleEnd = $right
-    if (-not $e.Choices) { $o.TogX = $right - $M.TogW; $titleEnd = $o.TogX - (Px 16) }
-    $o.TextEnd = [Math]::Max(($o.TextX + (Px 120)), $titleEnd)
+    $o.TextEnd = [Math]::Max(($o.TextX + (Px 120)), $right)
     $o.TextW = [Math]::Max(0, $o.TextEnd - $o.TextX)
     $o.IdW = (Ui-TextWidth ([string]$e.Id) (Ui-Font 'cardId')) + (Px 2)
     $o.IdX = $o.TextEnd - $o.IdW
@@ -13134,7 +13132,7 @@ function Ui-RowGeom {
     $o.TitleCut = [bool]($tw -gt $room)
     if ($e.ChipText) { $o.ChipX = $o.TextX + $o.TitleW + (Px 6) }
     $o.LastW = $o.TitleW
-    # the description: one line when all of it fits on one, else two, as wide as the title's line up to the switch (cut with "...";
+    # the description: one line when all of it fits on one, else two, as wide as the title's line (cut with "...";
     # View Description has all of it). Laying out only measures the whole text once (Get-DescWidth keeps it); the lines themselves are
     # worked out when the row is painted (Ui-DescLines keeps them for the row's width).
     $o.DescY = $o.TitleY + $o.TitleH + (Px 2)
@@ -13145,7 +13143,8 @@ function Ui-RowGeom {
     if ($dw -le 0) { $o.DescN = 0 }                     # (no description: the pills come right under the title)
     $y = $o.DescY + $o.DescN * $o.DescLH + (Px 8)
     # the line of pills: at its right end "</>", View Description, then a power plan's Reinstall and Make active (each as tall as a pill);
-    # from the left the risk badge and the tags, as many as fit before the buttons
+    # from the left the risk badge, the switch (Tyler: "Put it to the right of the risk badge"; a setting with options has none: its
+    # option buttons come further down) and the tags, as many as fit before the buttons
     $o.PillY = $y
     $o.PillH = $M.BadgeH
     $bx = $right
@@ -13172,12 +13171,15 @@ function Ui-RowGeom {
         $bx = $p.X - $M.BtnGap
     }
     $limit = $bx - (Px 8)
+    $o.RiskX = $o.TextX
     $o.RiskH = $M.BadgeH
     $o.RiskW = Get-PillW ([string]$e.Risk) $smallFont $true
-    $o.RiskX = $o.TextX
     $o.RiskY = $y
     $o.RiskDot = $false
     $px = $o.RiskX + $o.RiskW + $M.PillGap
+    $o.TogX = -1
+    $o.TogY = $y + [int](($M.BadgeH - $M.TogH) / 2)
+    if (-not $e.Choices) { $o.TogX = $o.RiskX + $o.RiskW + (Px 12); $px = $o.TogX + $M.TogW + (Px 12) }
     $o.Pills = @()
     $o.Hidden = 0
     $o.NotRec = $null
@@ -13348,7 +13350,7 @@ function Ui-PaintRow {
     foreach ($p in @($o.Pills)) {
         $tc = $Th.TagText; $pf = $Th.Tag; $pe = $Th.TagEdge
         if ($p.Kind -eq 'notrec') { $tc = $Th.Bad; $pf = $Th.BadSoft; $pe = $null }
-        elseif ($p.Kind -eq 'active' -or $p.Kind -eq 'rec') { $tc = $Th.Good; $pf = $Th.GoodSoft; $pe = $null }
+        elseif ($p.Kind -eq 'active') { $tc = $Th.Good; $pf = $Th.GoodSoft; $pe = $null }
         if (-not $on) { $tc = $Th.Dim }
         Ui-PaintPill $g ($x + $p.X) ($y + $p.Y) $p.W $p.H ([string]$p.Text) $pf $pe $tc ([string]$p.Icon) $pillFont
     }
