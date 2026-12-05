@@ -1625,7 +1625,7 @@ function Add-Tweak {
     if ($Choices.Count -gt 0) {
         if ($Choices.Count -lt 2 -or [string]$Choices[0].Key -ne 'default' -or @($Choices[0].Parts).Count -ne 0) { throw "setting ${Id}: the first option must be the Windows default (Key 'default', no parts) and there must be one more" }
         if ($Preset -or $OneWay) { throw "setting ${Id}: a setting with options cannot be part of the Recommended preset or one-way" }
-        $union = @{}; $parts = @(); $keys = @{}
+        $union = @{}; $optParts = @(); $keys = @{}
         foreach ($c in $Choices) {
             $k = [string]$c.Key
             if (-not $k -or $keys.ContainsKey($k.ToLowerInvariant())) { throw "setting ${Id}: option key '$k' is empty or used twice" }
@@ -1636,11 +1636,11 @@ function Add-Tweak {
                 $vid = [string]$p.Path + '|' + [string]$p.Name
                 if ($union.ContainsKey($vid)) {
                     if (-not (Reg-Equal $union[$vid].Value $p.Value $p.Type)) { throw "setting ${Id}: $vid has two different values in two options" }
-                } else { $union[$vid] = $p; $parts += ,$p }
+                } else { $union[$vid] = $p; $optParts += ,$p }
             }
         }
         $t.Choices = @($Choices)
-        $t.Parts = @($parts)
+        $t.Parts = @($optParts)
     }
     foreach ($p in @($t.Parts)) {
         if ($null -eq $p.Ed) { continue }
